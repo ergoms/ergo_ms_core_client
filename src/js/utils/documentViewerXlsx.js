@@ -3,6 +3,10 @@
 
 export const SHEET_MAX_ROWS = 2000
 export const SHEET_MAX_COLS = 100
+const SHEET_MAX_CELLS = SHEET_MAX_ROWS * SHEET_MAX_COLS
+const SHEET_MAX_WIDE_COLS = 1024
+const MIN_COLUMN_PX = 112
+const MAX_COLUMN_PX = 560
 
 const HIDDEN_STATES = new Set(['hidden', 'veryHidden'])
 
@@ -91,8 +95,14 @@ function readSheet(sheet) {
   const totalRows = sheet.rowCount || 0
   const totalCols = sheet.columnCount || 0
   const rowCount = Math.min(totalRows, SHEET_MAX_ROWS)
-  const colCount = Math.min(totalCols, SHEET_MAX_COLS)
+  const availableCols = Math.floor(SHEET_MAX_CELLS / Math.max(rowCount, 1))
+  const colCount = Math.min(totalCols, SHEET_MAX_WIDE_COLS, availableCols)
   const { spans, covered } = mergeMap(sheet)
+  const widths = Array.from({ length: colCount }, (_, index) => {
+    const width = sheet.getColumn(index + 1).width || sheet.properties.defaultColWidth || 18
+    // В xlsx ширина хранится в символах, в таблице браузера нужны пиксели.
+    return Math.min(MAX_COLUMN_PX, Math.max(MIN_COLUMN_PX, Math.round(width * 7 + 16)))
+  })
   const rows = []
   for (let number = 1; number <= rowCount; number += 1) {
     const row = sheet.getRow(number)
@@ -115,6 +125,7 @@ function readSheet(sheet) {
   return {
     name: sheet.name,
     columns: colCount,
+    widths,
     rows,
     truncated: totalRows > rowCount || totalCols > colCount,
   }
@@ -122,7 +133,7 @@ function readSheet(sheet) {
 
 /**
  * @param {ArrayBuffer} buffer
- * @returns {Promise<Array<{ name: string, columns: number, rows: Array, truncated: boolean }>>}
+ * @returns {Promise<Array<{ name: string, columns: number, widths: number[], rows: Array, truncated: boolean }>>}
  */
 export async function readWorkbookSheets(buffer) {
   const ExcelJSModule = await import('exceljs')

@@ -16,8 +16,17 @@
       :current-label="legendCurrent || t('components.documentViewer.legendCurrent')"
       :other-label="legendOther || t('components.documentViewer.legendOther')"
     />
+    <LoadingContentArea
+      v-if="visible && loading"
+      loading
+      class="flex-grow-1"
+      :loading-text="t('components.documentViewer.loading')"
+    />
+    <p v-else-if="visible && loadFailed" class="p-3 text-center" role="alert">
+      {{ t('components.documentViewer.loadError') }}
+    </p>
     <DocumentViewer
-      v-if="visible"
+      v-else-if="visible"
       :src="src"
       :filename="filename"
       :highlight="highlight"
@@ -27,6 +36,7 @@
 
 <script setup>
 import { computed, defineAsyncComponent } from 'vue'
+import LoadingContentArea from '@/components/LoadingContentArea.vue'
 import ModalCenter from '@/components/ModalCenter.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import DocumentViewerLegend from '@/components/DocumentViewerLegend.vue'
@@ -38,6 +48,8 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  loading: { type: Boolean, default: false },
+  loadFailed: { type: Boolean, default: false },
   src: {
     type: String,
     default: '',

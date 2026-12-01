@@ -6,13 +6,17 @@
       </button>
     </div>
     <p v-if="current?.truncated" class="document-viewer-sheet__note">
-      {{ t('components.documentViewer.sheetTruncated', { rows: SHEET_MAX_ROWS, cols: SHEET_MAX_COLS }) }}
+      {{ t('components.documentViewer.sheetTruncated', { rows: current.rows.length, cols: current.columns }) }}
     </p>
     <p v-if="!current || !current.rows.length" class="document-viewer-sheet__note">
       {{ t('components.documentViewer.sheetEmpty') }}
     </p>
     <div v-else class="document-viewer-sheet__scroll">
-      <table class="document-viewer-sheet__table" :aria-label="current.name">
+      <table class="document-viewer-sheet__table" :aria-label="current.name" v-csp-style="{ width: tableWidth }">
+        <colgroup>
+          <col class="document-viewer-sheet__gutter">
+          <col v-for="(width, index) in current.widths" :key="index" v-csp-style="{ width: `${width}px` }">
+        </colgroup>
         <thead>
           <tr>
             <th class="document-viewer-sheet__corner" scope="col" aria-hidden="true" />
@@ -22,7 +26,12 @@
         <tbody>
           <tr v-for="row in current.rows" :key="row.number">
             <th scope="row" class="document-viewer-sheet__head document-viewer-sheet__row-head">{{ row.number }}</th>
-            <td v-for="cell in row.cells" :key="cell.key" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined">{{ cell.text }}</td>
+            <td v-for="cell in row.cells" :key="cell.key" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined">
+              <template v-if="row.number === 1 && cell.text.includes('_')">
+                <template v-for="(part, index) in cell.text.split(/(?<=_)/)" :key="index">{{ part }}<wbr v-if="part.endsWith('_')"></template>
+              </template>
+              <template v-else>{{ cell.text }}</template>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -33,7 +42,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { SHEET_MAX_COLS, SHEET_MAX_ROWS, columnName } from '@/js/utils/documentViewerXlsx.js'
+import { columnName } from '@/js/utils/documentViewerXlsx.js'
 
 // Лист книги xlsx в DocumentViewer: вкладки листов и таблица с адресами строк и столбцов.
 const props = defineProps({
@@ -49,6 +58,7 @@ const emit = defineEmits(['rendered'])
 const { t } = useAppI18n()
 const active = ref(0)
 const current = computed(() => props.sheets[active.value] || null)
+const tableWidth = computed(() => `calc(2.75rem + ${current.value.widths.reduce((sum, width) => sum + width, 0)}px)`)
 
 watch(() => props.sheets, () => {
   active.value = 0
@@ -115,6 +125,8 @@ watch(current, async () => {
 .document-viewer-sheet__table {
   border-collapse: separate;
   border-spacing: 0;
+  table-layout: fixed;
+  max-width: none;
   color: var(--ui-text);
   font-size: 0.8125rem;
   line-height: 1.35;
@@ -128,11 +140,13 @@ watch(current, async () => {
   }
 
   td {
-    min-width: 4rem;
-    max-width: 28rem;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
+}
+
+.document-viewer-sheet__gutter {
+  width: 2.75rem;
 }
 
 // Адреса столбцов и строк остаются на месте при прокрутке, как в редакторе таблиц.
