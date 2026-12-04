@@ -318,7 +318,10 @@ function isEmptyValue(key) {
 
 function isCountableActiveField(field) {
   if (!field || field.type === 'heading') return false
-  if (isEmptyValue(field.key)) return false
+  if (isEmptyValue(field.key)) {
+    const value = props.modelValue?.[field.key]
+    return isFieldMultiple(field) && Array.isArray(value) && Array.isArray(field.defaultValue) && field.defaultValue.length > 0
+  }
   if (field.defaultValue === undefined) return true
   return !valuesAreEqual(props.modelValue?.[field.key], field.defaultValue)
 }
