@@ -110,7 +110,7 @@ import { downloadMedia } from '@/js/utils/mediaDownload.js'
 import { DOCUMENT_PREVIEW_KIND, detectDocumentPreviewKind, fetchMediaBlob, } from '@/js/utils/mediaPreview.js'
 import { PDF_CSS_UNITS, fitPdfPageZoom, layoutColumns, pageRotation, pdfPageCssSize, waitForBox, } from '@/js/utils/documentViewerLayout.js'
 import { countDocxPages, DOCX_PAGES_FIT_WIDTH, fitDocxToStage, renderDocxDocument } from '@/js/utils/documentViewerDocx.js'
-import { applyDocumentSearch, clearDocumentSearch, scrollSearchRange, } from '@/js/utils/documentViewerSearch.js'
+import { applyDocumentSearch, clearDocumentSearch, collectSearchRanges, scrollSearchRange } from '@/js/utils/documentViewerSearch.js'
 import { readWorkbookSheets } from '@/js/utils/documentViewerXlsx.js'
 import { bindViewerStage, handlePdfStageWheel, pdfPageFromScroll, revealPdfPage, unbindViewerStage, viewerCanvases, } from '@/js/utils/documentViewerStage.js'
 
@@ -137,6 +137,8 @@ const props = defineProps({
     default: true,
   },
   highlight: { type: String, default: '' },
+  additionalHighlights: { type: Array, default: () => [] },
+  initialPage: { type: Number, default: 0 },
 })
 
 const { t } = useAppI18n()
@@ -161,6 +163,7 @@ let pdfDoc = null
 let docxNative = null
 let loadToken = 0
 let renderToken = 0
+let initialPagePending = false
 let resizeTimer = 0
 let searchTimer = 0
 let stageObserver = null
@@ -296,6 +299,7 @@ async function downloadFile() {
 }
 
 function resetView() {
+  initialPagePending = props.initialPage > 0
   renderToken += 1
   pdfDoc = null
   page.value = 1
@@ -315,14 +319,43 @@ function resetView() {
   clearDocumentSearch()
 }
 
-function runSearch(index) {
+function sourcePage(page = props.initialPage) {
+  const number = Math.trunc(page)
+  if (number < 1 || !Number.isFinite(number)) return null
+  const selector = kind.value === DOCUMENT_PREVIEW_KIND.PDF ? '.document-viewer__sheet' : 'section.docx'
+  return stageRef.value?.querySelectorAll(selector)[Math.min(number, pageCount.value) - 1] || null
+}
+
+function revealSourcePage(element) {
+  if (!element || !initialPagePending) return
+  const stage = stageRef.value
+  stage.scrollTop += element.getBoundingClientRect().top - stage.getBoundingClientRect().top - 12
+  initialPagePending = false
+}
+
+function runSearch(index, scroll = true) {
   const selector = { [DOCUMENT_PREVIEW_KIND.PDF]: '.document-viewer__pdf', [DOCUMENT_PREVIEW_KIND.XLSX]: '.document-viewer-sheet__table' }[kind.value]
   const host = kind.value === DOCUMENT_PREVIEW_KIND.DOCX ? docxHost.value : (selector && stageRef.value?.querySelector(selector))
   const loose = Boolean(props.highlight) && searchQuery.value === props.highlight
-  const applied = applyDocumentSearch(host || null, searchQuery.value, index, { loose })
+  const target = loose ? sourcePage() : null
+  const additional = loose || !searchQuery.value
+    ? props.additionalHighlights.flatMap(({ text, page }) => collectSearchRanges(
+      page ? (page <= pageCount.value ? sourcePage(page) : null) : host, text, true,
+    ))
+    : []
+  const applied = applyDocumentSearch(target || host, searchQuery.value, index, { loose, pageExcerpt: Boolean(target), additional })
   searchTotal.value = applied.total
   searchIndex.value = applied.index
-  if (applied.ranges[applied.index]) scrollSearchRange(applied.ranges[applied.index])
+  const range = applied.ranges[applied.index]
+  if (!scroll || !range) return
+  if (!target) {
+    scrollSearchRange(range)
+    return
+  }
+  // Center the start of a long citation without scrolling back onto the preceding page.
+  const stage = stageRef.value
+  const box = stage.getBoundingClientRect()
+  stage.scrollTop += Math.max(target.getBoundingClientRect().top - 12, range.getBoundingClientRect().top - box.height / 2) - box.top
 }
 
 function stepSearch(delta) {
@@ -376,8 +409,14 @@ async function renderPdfStrip() {
   if (scrollRatio > 0) {
     stageRef.value.scrollTop = scrollRatio * stageRef.value.scrollHeight
   }
+  const target = sourcePage()
+  const revealExcerpt = initialPagePending
+  revealSourcePage(target)
   const canvases = viewerCanvases(stageRef.value)
-  for (let index = 0; index < loaded.length; index += 1) {
+  const order = Array.from(loaded.keys())
+  const first = target ? canvases.indexOf(target.querySelector('canvas')) : -1
+  if (first > 0) order.unshift(...order.splice(first, 1))
+  for (const index of order) {
     const canvas = canvases[index]
     if (!canvas || token !== renderToken) {
       return
@@ -396,17 +435,18 @@ async function renderPdfStrip() {
           rotation,
           stillCurrent: () => token === renderToken,
         })
+        if (index === first && token === renderToken && searchQuery.value === props.highlight) {
+          runSearch(searchIndex.value, revealExcerpt)
+        }
       }
     } catch (error) {
       logError('DocumentViewer.renderPdfStrip', error)
-      if (token === renderToken) {
-        runSearch(searchIndex.value)
-      }
+      if (token === renderToken && first < 0) runSearch(searchIndex.value)
       return
     }
   }
   if (token === renderToken) {
-    runSearch(searchIndex.value)
+    runSearch(searchIndex.value, first < 0 || searchQuery.value !== props.highlight)
   }
 }
 
@@ -423,6 +463,8 @@ async function renderDocx(buffer) {
     return
   }
   applyDocxFit()
+  await nextTick()
+  revealSourcePage(sourcePage())
   runSearch(searchIndex.value)
 }
 
@@ -477,7 +519,7 @@ async function loadDocument() {
   }
 }
 
-watch(() => [props.src, props.filename, props.highlight], () => { searchQuery.value = props.highlight || ''; loadDocument() }, { immediate: true })
+watch(() => [props.src, props.filename, props.highlight, props.initialPage], () => { searchQuery.value = props.highlight || ''; loadDocument() }, { immediate: true })
 watch(searchQuery, () => {
   window.clearTimeout(searchTimer)
   searchTimer = window.setTimeout(() => runSearch(0), 200)

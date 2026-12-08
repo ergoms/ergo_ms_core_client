@@ -12,7 +12,7 @@
     @close="emit('close')"
   >
     <DocumentViewerLegend
-      v-if="visible && highlight"
+      v-if="visible && (highlight || additionalHighlights.length)"
       :current-label="legendCurrent || t('components.documentViewer.legendCurrent')"
       :other-label="legendOther || t('components.documentViewer.legendOther')"
     />
@@ -30,6 +30,8 @@
       :src="src"
       :filename="filename"
       :highlight="highlight"
+      :additional-highlights="additionalHighlights"
+      :initial-page="initialPage"
     />
   </ModalCenter>
 </template>
@@ -66,6 +68,8 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  additionalHighlights: { type: Array, default: () => [] },
+  initialPage: { type: Number, default: 0 },
   legendCurrent: {
     type: String,
     default: '',

@@ -67,15 +67,18 @@ function rangeFor(map, start, end) {
     const localStart = Math.max(0, start - item.start)
     const localEnd = Math.min(item.length, end - item.start)
     if (!open) {
-      range.setStart(item.node, localStart)
+      range.setStart(item.node, (item.offset || 0) + localStart)
       open = true
     }
-    range.setEnd(item.node, localEnd)
+    range.setEnd(item.node, (item.offset || 0) + localEnd)
   }
   return open ? range : null
 }
 
-function rangesInChunk(nodes, needle, fold) {
+// PDF text layers split runs, wrap words and omit spaces between neighboring spans.
+const WRAP_SEPARATORS = /[\s\u00ad\u2010\u2011-]+/gu
+
+function rangesInChunk(nodes, needle, fold, ignoreWraps = false) {
   const map = []
   let haystack = ''
   let cursor = 0
@@ -88,9 +91,12 @@ function rangesInChunk(nodes, needle, fold) {
     if (piece.length !== text.length) {
       continue
     }
-    map.push({ start: cursor, node, length: text.length })
-    haystack += piece
-    cursor += piece.length
+    const runs = ignoreWraps ? piece.matchAll(/[^\s\u00ad\u2010\u2011-]+/gu) : [[piece]]
+    for (const run of runs) {
+      map.push({ start: cursor, node, length: run[0].length, offset: run.index || 0 })
+      haystack += run[0]
+      cursor += run[0].length
+    }
   }
   const ranges = []
   if (!needle || haystack.length < needle.length) {
@@ -111,14 +117,15 @@ function rangesInChunk(nodes, needle, fold) {
   return ranges
 }
 
-export function collectSearchRanges(root, query) {
+export function collectSearchRanges(root, query, ignoreWraps = false) {
   const prepared = prepareNeedle(query)
   if (!prepared || !root) {
     return []
   }
   const ranges = []
+  const needle = ignoreWraps ? prepared.needle.replace(WRAP_SEPARATORS, '') : prepared.needle
   for (const nodes of textChunks(root)) {
-    ranges.push(...rangesInChunk(nodes, prepared.needle, prepared.fold))
+    ranges.push(...rangesInChunk(nodes, needle, prepared.fold, ignoreWraps))
   }
   return ranges
 }
@@ -131,18 +138,20 @@ function collectLooseHitsIn(root, query) {
 export function applyDocumentSearch(root, query, index = 0, options = {}) {
   const prepared = prepareNeedle(query)
   if (!prepared || !root) {
-    clearDocumentSearch()
+    paintHighlight(HITS, options.additional || [])
+    paintHighlight(CURRENT, [])
     return { ranges: [], total: 0, index: 0 }
   }
   // Мягкий поиск даёт фрагмент из нескольких диапазонов: слова формулировки без чужих слов между ними.
-  const hits = options.loose
+  // A page citation belongs to that edition. Show the page when its wording has changed.
+  const hits = options.loose && !options.pageExcerpt
     ? collectLooseHitsIn(root, query)
-    : collectSearchRanges(root, query).map((range) => [range])
+    : collectSearchRanges(root, query, options.pageExcerpt).map(range => [range])
   const total = hits.length
   const current = total ? ((Number(index) % total) + total) % total : 0
   const rest = total ? hits.filter((_, item) => item !== current).flat() : []
   const active = total ? hits[current] : []
-  paintHighlight(HITS, rest)
+  paintHighlight(HITS, [...rest, ...(options.additional || [])])
   paintHighlight(CURRENT, active)
   return { ranges: hits.map((hit) => hit[0]), hits, total, index: current }
 }
