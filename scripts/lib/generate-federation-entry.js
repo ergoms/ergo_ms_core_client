@@ -181,11 +181,15 @@ export function ensureFederationEntry(moduleName, moduleClientRoot) {
   }
 
   const dest = generatedFederationEntryPath(moduleClientRoot)
-  fs.writeFileSync(
-    dest,
-    buildGeneratedSource({ moduleName, imports, fields, hasRoutes }),
-    'utf8',
-  )
+  // Заменяем артефакт через каталог: старый файл мог остаться от запуска под другим пользователем.
+  const tempDir = fs.mkdtempSync(`${dest}.`)
+  try {
+    const tempFile = path.join(tempDir, GENERATED_NAME)
+    fs.writeFileSync(tempFile, buildGeneratedSource({ moduleName, imports, fields, hasRoutes }), 'utf8')
+    fs.renameSync(tempFile, dest)
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  }
   return dest
 }
 
