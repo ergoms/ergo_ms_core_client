@@ -1,7 +1,7 @@
 <template>
   <div class="file-card" :class="{ 'file-card--bordered': bordered }">
     <div class="file-card__main">
-      <span v-if="resolvedIconUrl" class="file-card__icon" v-csp-style="{ backgroundImage: `url(${resolvedIconUrl})` }" aria-hidden="true"/>
+      <img v-if="resolvedIconUrl" class="file-card__icon" :src="resolvedIconUrl" alt="" />
       <span v-else class="file-card__icon file-card__icon--fallback" aria-hidden="true">
         <FileText :size="28" />
       </span>
@@ -171,9 +171,7 @@ function onDownload(event) {
   justify-content: center;
   width: 32px;
   height: 32px;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
+  object-fit: contain;
   color: var(--ui-text);
 }
 
