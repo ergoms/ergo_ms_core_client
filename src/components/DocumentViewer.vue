@@ -410,6 +410,7 @@ async function renderPdfStrip() {
     stageRef.value.scrollTop = scrollRatio * stageRef.value.scrollHeight
   }
   const target = sourcePage()
+  const initialHighlight = props.highlight
   const revealExcerpt = initialPagePending
   revealSourcePage(target)
   const canvases = viewerCanvases(stageRef.value)
@@ -435,7 +436,7 @@ async function renderPdfStrip() {
           rotation,
           stillCurrent: () => token === renderToken,
         })
-        if (index === first && token === renderToken && searchQuery.value === props.highlight) {
+        if (index === first && token === renderToken && searchQuery.value === initialHighlight && props.highlight === initialHighlight) {
           runSearch(searchIndex.value, revealExcerpt)
         }
       }
@@ -519,7 +520,17 @@ async function loadDocument() {
   }
 }
 
-watch(() => [props.src, props.filename, props.highlight, props.initialPage], () => { searchQuery.value = props.highlight || ''; loadDocument() }, { immediate: true })
+watch([() => props.src, () => props.filename], () => {
+  searchQuery.value = props.highlight || ''
+  loadDocument()
+}, { immediate: true })
+watch([() => props.highlight, () => props.initialPage, () => props.additionalHighlights], () => {
+  searchQuery.value = props.highlight || ''
+  initialPagePending = props.initialPage > 0
+  if (loading.value || errorText.value) return
+  revealSourcePage(sourcePage())
+  runSearch(0)
+}, { flush: 'post' })
 watch(searchQuery, () => {
   window.clearTimeout(searchTimer)
   searchTimer = window.setTimeout(() => runSearch(0), 200)
