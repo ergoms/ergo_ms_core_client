@@ -306,6 +306,29 @@ onBeforeUnmount(() => {
   }
 }
 
+.mc-standalone__dialog.modal-fullscreen {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+
+  .modal-content {
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .modal-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
 .modal-header {
   flex-shrink: 0;
   color: var(--color-primary-text);

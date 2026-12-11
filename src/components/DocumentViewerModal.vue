@@ -96,8 +96,7 @@ const modalTitle = computed(() => {
 </script>
 
 <style lang="scss">
-// ModalCenter без scrollable сжимает standalone-диалог до ~500px —
-// size="fullscreen" тогда не действует. Нужен почти весь viewport.
+// Окно общего просмотра оставляет небольшие отступы от краёв экрана.
 .document-viewer-modal {
   .mc-standalone__dialog,
   .mc-standalone__dialog:not(.modal-dialog-scrollable),

@@ -28,8 +28,8 @@ import { computed, ref } from 'vue'
 
 const props = defineProps({
   option: { type: Object, required: true },
-  tableLabel: { type: String, required: true },
-  periodLabel: { type: String, required: true },
+  tableLabel: { type: String, default: '' },
+  periodLabel: { type: String, default: '' },
   emptyValue: { type: String, default: '—' },
   formatPeriod: { type: Function, default: String },
   formatValue: { type: Function, default: null },
@@ -43,7 +43,7 @@ const columns = computed(() => (props.option.series || []).flatMap((series, inde
     ? [{ index, label: props.seriesLabel(series), data: series.data || [] }]
     : []
 )))
-const hasTable = computed(() => periods.value.length > 0 && columns.value.length > 0)
+const hasTable = computed(() => Boolean(props.tableLabel) && periods.value.length > 0 && columns.value.length > 0)
 
 function formatCell(column, index) {
   const entry = column.data[index]
