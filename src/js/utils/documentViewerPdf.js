@@ -5,7 +5,7 @@
  * pdf.js тогда делает ``import(data:…)`` — CSP ``script-src`` без ``data:`` это режет
  * и падает в fake worker. ``blob:`` для worker-src разрешён, origin у blob тот же.
  *
- * JBIG2 и JPEG2000 pdf.js 5 берёт из wasm. ``?url`` даёт хеш в имени файла,
+ * JBIG2 и JPEG2000 pdf.js берёт из wasm. ``?url`` даёт хеш в имени файла,
  * а библиотека дописывает к каталогу фиксированные имена, поэтому каталог — /pdfjs/wasm/.
  * Воркер живёт на blob:, и import('/pdfjs/...') оттуда не резолвится: запасной
  * JS-декодер нужен абсолютным URL того же origin.
@@ -97,7 +97,7 @@ function pixelRatio() {
   return typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
 }
 
-function normalizedRotation(rotation) {
+function normalizedRotation(rotation = 0) {
   return ((Number(rotation) % 360) + 360) % 360
 }
 
