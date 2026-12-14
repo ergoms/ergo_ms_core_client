@@ -19,6 +19,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { parse } from 'date-fns/parse'
 import { enUS } from 'date-fns/locale/en-US'
 import { fr } from 'date-fns/locale/fr'
 import { ru } from 'date-fns/locale/ru'
@@ -101,6 +102,7 @@ const props = defineProps({
     default: '24',
     validator: (value) => value === '12' || value === '24',
   },
+  requireFullDate: Boolean,
   monthPicker: {
     type: Boolean,
     default: false,
@@ -149,6 +151,16 @@ const useDigitMask = computed(() => (
 
 const textInputConfig = computed(() => {
   if (props.monthPicker) return false
+  // При автоприменении неполный год иначе может вызвать запрос ещё до последней цифры.
+  if (props.requireFullDate && activeInputFormat.value === 'dd.MM.yyyy') {
+    return {
+      format: (value) => {
+        if (!/^\d{2}\.\d{2}\.\d{4}$/.test(value)) return null
+        const day = parse(value, 'dd.MM.yyyy', new Date())
+        return Number.isNaN(day.getTime()) ? null : day
+      },
+    }
+  }
   if (!props.editFormat) return true
   return {
     format: props.editFormat,
