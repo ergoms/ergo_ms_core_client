@@ -520,7 +520,8 @@ export class ModuleManager {
       return
     }
     this._startInitialize()
-    await this._coreReadyPromise
+    // Ошибка загрузки до _markCoreReady должна дойти до обработчика запуска.
+    await Promise.race([this._coreReadyPromise, this._initPromise])
   }
 
   /**

@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 
 import { bootLocalesPromise, i18n } from '@/i18n/index.js'
 import { clientEnv } from '@/js/clientEnv.js'
+import { preloadRouteLayout } from './routeLayouts.js'
 
 /**
  * Откладывает некритичную работу после первого paint (не конкурирует с layout/session на 3G).
@@ -37,18 +38,34 @@ export async function runClientBoot(options = {}) {
     beforeMount,
   } = options
 
-  await bootLocalesPromise
+  // Карта загрузчиков не исполняет модули. Начинаем её загрузку вместе с языком.
+  await Promise.all([
+    bootLocalesPromise,
+    import('@/modules/core/ModuleLoader.js').then(({ ensureSharedGlobs }) => ensureSharedGlobs()),
+  ])
 
+  // Здесь только загрузка кода. Сессию и маршруты запускаем после установки
+  // Pinia и регистрации манифестов standalone-клиента.
   const [
     appModule,
     autoAnimateModule,
     cspStyleModule,
     wordmarkModule,
+    { bootstrapAppSession },
+    { initEndpoints },
+    routersModule,
+    { installStaleClientGuards },
+    { authRoutes },
   ] = await Promise.all([
     import('@/App.vue'),
     import('@/js/utils/autoAnimatePlugin.js'),
     import('@/js/cspInlineStyle.js'),
     import('@/js/siteWordmark.js'),
+    import('@/js/bootstrapSession.js'),
+    import('@/js/api/endpoints.js'),
+    import('@/js/routers.js'),
+    import('@/js/staleClientGuard.js'),
+    import('@/config/routes.js'),
     import('@/core/cms/js/uiSettings.js'),
     import('@/js/bootstrapMask.js'),
   ])
@@ -71,27 +88,34 @@ export async function runClientBoot(options = {}) {
     await beforeMount(ctx)
   }
 
-  // Каталоги модулей дорисуются после оболочки — не держим mount.
-  void import('@/modules/i18n/LocaleManager.js')
-    .then(({ preloadModuleLocales }) => preloadModuleLocales())
-    .catch(() => {})
-
-  const [
-    { bootstrapAppSession },
-    { initEndpoints },
-    routersModule,
-  ] = await Promise.all([
-    import('@/js/bootstrapSession.js'),
-    import('@/js/api/endpoints.js'),
-    import('@/js/routers.js'),
-  ])
+  // Формам входа достаточно переводов ядра. При прямом входе в модуль
+  // сохраняем раннюю загрузку его переводов параллельно с сессией.
+  const isAuthPage = (path) => authRoutes.some((route) => route.path === path)
+  const deferLocales = typeof window !== 'undefined' && isAuthPage(window.location.pathname)
+  const loadModuleLocales = () => {
+    void import('@/modules/i18n/LocaleManager.js')
+      .then(({ preloadModuleLocales }) => preloadModuleLocales())
+      .catch(() => {})
+  }
+  if (!deferLocales) {
+    loadModuleLocales()
+  }
 
   await initEndpoints()
   void bootstrapAppSession()
   const router = await routersModule.initRouter()
+  if (deferLocales) {
+    const unregister = router.beforeEach((to) => {
+      if (!isAuthPage(to.path)) {
+        unregister()
+        loadModuleLocales()
+      }
+    })
+  }
+  // После проверок доступа загружаем разметку параллельно с самой страницей.
+  router.beforeEach(preloadRouteLayout)
   app.use(router)
 
-  const { installStaleClientGuards } = await import('@/js/staleClientGuard.js')
   installStaleClientGuards({ app, router })
 
   app.mount(mount)

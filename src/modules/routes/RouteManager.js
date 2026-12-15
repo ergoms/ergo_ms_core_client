@@ -7,10 +7,10 @@
 
 import { ModuleLoader } from '../core/ModuleLoader.js'
 import {
-  buildNormalizedComponentsMap,
   componentPathToGlobKey,
   createDeferredComponentImport,
   findComponentLoader,
+  getRouteComponents,
 } from './resolveComponentLoader.js'
 
 import { logError, logWarn } from '@/js/utils/logError.js'
@@ -79,11 +79,8 @@ export class RouteManager extends ModuleLoader {
     })
   }
 
-  /**
-   * Актуальный маппинг Vue-компонентов (без кеша — учитывает HMR glob и новые файлы).
-   */
   getComponentsMap() {
-    return buildNormalizedComponentsMap(this.getGlobsByType('components', 'all'))
+    return getRouteComponents(this)
   }
 
   /**

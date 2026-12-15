@@ -2,6 +2,30 @@
  * Сопоставление путей @/... из routes.js с ключами import.meta.glob.
  */
 
+import { getDisabledModulesSync } from '../core/disabledModules.js'
+
+let componentIndex = null
+
+export function getRouteComponents(loader) {
+  const { coreComponents, modulesComponents } = loader.globs
+  const disabled = [...getDisabledModulesSync()].join(',')
+  // В dev Vite может изменить содержимое glob на месте при добавлении файла.
+  if (
+    import.meta.env.PROD
+    && componentIndex
+    && componentIndex.coreComponents === coreComponents
+    && componentIndex.modulesComponents === modulesComponents
+    && componentIndex.disabled === disabled
+  ) {
+    return componentIndex.components
+  }
+  const components = buildNormalizedComponentsMap(loader.getGlobsByType('components', 'all'))
+  if (import.meta.env.PROD) {
+    componentIndex = { coreComponents, modulesComponents, disabled, components }
+  }
+  return components
+}
+
 /**
  * @param {string} componentPath
  * @returns {string|null}

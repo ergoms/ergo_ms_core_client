@@ -1,12 +1,10 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { routeLayout } from '@/shell/routeLayouts.js'
 
-const LayoutMenu = defineAsyncComponent(() => import('@/LayoutMenu.vue'))
-const LayoutStart = defineAsyncComponent(() => import('@/LayoutStart.vue'))
-const LayoutPublic = defineAsyncComponent(() => import('@/LayoutPublic.vue'))
 const MaintenancePage = defineAsyncComponent(() => import('@/components/MaintenancePage.vue'))
-import TooManyRequestsPage from '@/components/TooManyRequestsPage.vue'
+const TooManyRequestsPage = defineAsyncComponent(() => import('@/components/TooManyRequestsPage.vue'))
 import NotificationProvider from '@/components/NotificationProvider.vue'
 import HoverTooltipLayer from '@/components/HoverTooltipLayer.vue'
 import RouteProgressBar from '@/components/RouteProgressBar.vue'
@@ -78,12 +76,7 @@ const currentLayout = computed(() => {
   if (!routerSettled.value) {
     return null
   }
-  const isStartRoute = route.matched.some((record) => record.meta?.startRoute === true)
-    || route.meta?.startRoute === true
-  if (isStartRoute) {
-    return LayoutStart
-  }
-  return route.meta && route.meta.public === true ? LayoutPublic : LayoutMenu
+  return routeLayout(route).component
 })
 </script>
 

@@ -1,11 +1,25 @@
 <script setup>
+import { defineAsyncComponent } from 'vue'
 import { confirmDialog, choiceDialog, cancelConfirmDialog, cancelChoiceDialog } from '@/js/utils/confirm.js'
-import ConfirmDialog from './ConfirmDialog.vue'
-import ChoiceDialog from './ChoiceDialog.vue'
+
+function lazyDialog(loader, cancel) {
+  return defineAsyncComponent({
+    loader,
+    onError(_error, _retry, fail) {
+      // При сбое загрузки вызывающий код всё равно получит отказ.
+      cancel()
+      fail()
+    },
+  })
+}
+
+const ConfirmDialog = lazyDialog(() => import('./ConfirmDialog.vue'), cancelConfirmDialog)
+const ChoiceDialog = lazyDialog(() => import('./ChoiceDialog.vue'), cancelChoiceDialog)
 </script>
 
 <template>
   <ConfirmDialog
+    v-if="confirmDialog.show"
     :show="confirmDialog.show"
     :title="confirmDialog.title"
     :message="confirmDialog.message"
@@ -21,6 +35,7 @@ import ChoiceDialog from './ChoiceDialog.vue'
   />
 
   <ChoiceDialog
+    v-if="choiceDialog.show"
     :show="choiceDialog.show"
     :title="choiceDialog.title"
     :message="choiceDialog.message"

@@ -67,7 +67,7 @@ watch(() => props.show, (isOpen) => {
   } else {
     clearCountdown()
   }
-})
+}, { immediate: true })
 
 onUnmounted(() => {
   clearCountdown()

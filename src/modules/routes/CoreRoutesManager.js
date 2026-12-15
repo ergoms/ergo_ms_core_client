@@ -10,10 +10,10 @@ import { logError, logWarn } from '@/js/utils/logError.js'
 import { ModuleLoader } from '../core/ModuleLoader.js'
 import { authRoutes as fileAuthRoutes, coreRoutes as fileCoreRoutes } from '@/config/routes.js'
 import {
-  buildNormalizedComponentsMap,
   componentPathToGlobKey,
   createDeferredComponentImport,
   findComponentLoader,
+  getRouteComponents,
 } from './resolveComponentLoader.js'
 
 const sharedLoader = new ModuleLoader()
@@ -38,7 +38,7 @@ export class CoreRoutesManager {
   }
 
   getComponentsMap() {
-    return buildNormalizedComponentsMap(sharedLoader.getGlobsByType('components', 'all'))
+    return getRouteComponents(sharedLoader)
   }
 
   /**
