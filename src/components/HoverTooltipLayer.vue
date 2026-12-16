@@ -83,6 +83,7 @@ onBeforeUnmount(() => {
   }
 
   &--wrap {
+    width: max-content;
     max-width: min(20rem, calc(100vw - 16px));
     white-space: pre-line;
     text-align: center;
