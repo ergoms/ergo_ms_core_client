@@ -17,6 +17,7 @@ const SIZE_CLASS_MAP = {
   sm: 'modal-sm',
   lg: 'modal-lg',
   xl: 'modal-xl',
+  wide: 'modal-wide',
   fullscreen: 'modal-fullscreen',
 }
 
@@ -33,7 +34,7 @@ const props = defineProps({
   size: {
     type: String,
     default: 'md',
-    validator: (v) => ['sm', 'md', 'lg', 'xl', 'fullscreen'].includes(v),
+    validator: (v) => ['sm', 'md', 'lg', 'xl', 'wide', 'fullscreen'].includes(v),
   },
   centered: { type: Boolean, default: true },
   scrollable: { type: Boolean, default: true },
@@ -109,10 +110,12 @@ const handleClose = (reason = 'button') => {
   emit('closemodal', reason)
 }
 
-const onBackdropClick = () => {
+const onBackdropClick = (event) => {
   if (!props.standalone || !props.closeOnBackdrop || !isTopModal(props.modalId)) {
     return
   }
+  // Иначе фон забирает фокус, который закрытие возвращает кнопке открытия.
+  event.preventDefault()
   handleClose('backdrop')
 }
 
@@ -303,6 +306,31 @@ onBeforeUnmount(() => {
   @media (width < $ui-bp-sm) {
     margin: 0.5rem auto;
     max-width: calc(100% - 1rem);
+  }
+}
+
+.mc-standalone__dialog.modal-wide {
+  --wide-modal-inset: clamp(0.625rem, 2.25vw, 3rem);
+  --wide-modal-height: min(84rem, calc(100dvh - 2 * var(--wide-modal-inset)));
+  width: min(144rem, calc(100% - 2 * var(--wide-modal-inset)));
+  max-width: none;
+  height: var(--wide-modal-height);
+  min-height: 0;
+  max-height: none;
+  margin: calc((100dvh - var(--wide-modal-height)) / 2) auto;
+
+  .modal-content {
+    height: 100%;
+    border-radius: var(--ui-radius-lg);
+    box-shadow: var(--ui-shadow-lg);
+    overflow: hidden;
+  }
+
+  @media (width < $ui-bp-sm) {
+    .modal-header {
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
   }
 }
 

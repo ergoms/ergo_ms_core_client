@@ -18,7 +18,7 @@
       {{ emptyText || t('components.laneGraph.empty') }}
     </p>
 
-    <div v-else class="lane-graph__scroll">
+    <div v-else ref="scrollArea" class="lane-graph__scroll">
       <div
         class="lane-graph__canvas"
         :class="{ 'lane-graph__canvas--badges': mode === 'blocking' }"
@@ -92,7 +92,7 @@
           @pointerleave="onLeave"
           @focus="onHover(item.id)"
           @blur="onLeave"
-          @click="onSelect(item.id)"
+          @click="onSelect(item.id, $event)"
         >
           <span class="lane-graph__card-inner">
             <slot name="item" :item="item">
@@ -138,7 +138,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { getI18n } from '@/i18n/index.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { useUiModes } from '@/composables/useUiModes.js'
@@ -185,18 +185,20 @@ const props = defineProps({
   showWarnings: { type: Boolean, default: true },
   // Все карточки одной высоты; длинный заголовок обрезается, полный — в подсказке.
   uniformCards: { type: Boolean, default: false },
+  keepSelectionVisible: { type: Boolean, default: false },
   // full — вся цепочка зависимостей при наведении; direct — только соседи карточки.
   focusChain: { type: String, default: 'full' },
 })
 
 const emit = defineEmits(['hover', 'select'])
+const pinnedId = defineModel('selectedId', { type: String, default: null })
 
 const { t } = useAppI18n({ useScope: 'global' })
 const { reducedMotionActive } = useUiModes()
 const reducedMotion = computed(() => Boolean(reducedMotionActive.value))
 const mode = ref(['overview', 'critical', 'blocking'].includes(props.defaultMode) ? props.defaultMode : 'overview')
-const pinnedId = ref(null)
 const hoveredId = ref(null)
+const scrollArea = useTemplateRef('scrollArea')
 const markerId = `lane-graph-arrow-${Math.random().toString(36).slice(2, 9)}`
 
 const layout = computed(() => layoutLaneGraph({
@@ -357,10 +359,23 @@ function onLeave() {
   emit('hover', null)
 }
 
-function onSelect(id) {
-  pinnedId.value = pinnedId.value === id ? null : id
-  hoveredId.value = pinnedId.value
-  emit('select', pinnedId.value)
+async function onSelect(id, event) {
+  const card = event.currentTarget
+  const selectedId = pinnedId.value === id ? null : id
+  pinnedId.value = selectedId
+  hoveredId.value = null
+  emit('select', selectedId)
+
+  if (!props.keepSelectionVisible || selectedId === null) return
+  // Родитель может изменить ширину схемы при открытии сведений о выбранном блоке.
+  await nextTick()
+  const area = scrollArea.value
+  if (!area?.contains(card) || pinnedId.value !== id) return
+  const viewport = area.getBoundingClientRect()
+  const bounds = card.getBoundingClientRect()
+  const left = bounds.left - viewport.left
+  const right = bounds.right - viewport.left - area.clientWidth
+  area.scrollLeft += left < 0 ? left : Math.max(0, right)
 }
 
 function formatWeight(value) {

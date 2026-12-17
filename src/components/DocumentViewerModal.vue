@@ -4,11 +4,11 @@
     :modal-id="modalId"
     :visible="visible"
     :title="modalTitle"
-    size="fullscreen"
-    :scrollable="false"
-    :centered="false"
-    custom-class="document-viewer-modal"
-    body-class="p-0"
+    :size="wide ? 'wide' : 'fullscreen'"
+    :scrollable="wide"
+    :centered="wide"
+    :custom-class="wide ? 'document-viewer-modal--wide' : 'document-viewer-modal'"
+    body-class="d-flex flex-column overflow-hidden p-0"
     @close="emit('close')"
   >
     <DocumentViewerLegend
@@ -46,6 +46,7 @@ import DocumentViewerLegend from '@/components/DocumentViewerLegend.vue'
 const DocumentViewer = defineAsyncComponent(() => import('@/components/DocumentViewer.vue'))
 
 const props = defineProps({
+  wide: { type: Boolean, default: false },
   visible: {
     type: Boolean,
     default: false,
@@ -126,12 +127,12 @@ const modalTitle = computed(() => {
     max-height: none !important;
     overflow: hidden !important;
   }
+}
 
-  .document-viewer {
-    flex: 1 1 auto;
-    min-height: 0;
-    border: 0;
-    border-radius: 0;
-  }
+:is(.document-viewer-modal, .document-viewer-modal--wide) .document-viewer {
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
 }
 </style>

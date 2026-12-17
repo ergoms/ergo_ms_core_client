@@ -110,9 +110,12 @@ import { downloadMedia } from '@/js/utils/mediaDownload.js'
 import { DOCUMENT_PREVIEW_KIND, detectDocumentPreviewKind, fetchMediaBlob, } from '@/js/utils/mediaPreview.js'
 import { PDF_CSS_UNITS, fitPdfPageZoom, layoutColumns, pageRotation, pdfPageCssSize, waitForBox, } from '@/js/utils/documentViewerLayout.js'
 import { countDocxPages, DOCX_PAGES_FIT_WIDTH, fitDocxToStage, renderDocxDocument } from '@/js/utils/documentViewerDocx.js'
-import { applyDocumentSearch, clearDocumentSearch, collectSearchRanges, scrollSearchRange } from '@/js/utils/documentViewerSearch.js'
+import { applyDocumentSearch, collectSearchRanges, createDocumentSearchHighlights, scrollSearchRange } from '@/js/utils/documentViewerSearch.js'
 import { readWorkbookSheets } from '@/js/utils/documentViewerXlsx.js'
-import { bindViewerStage, handlePdfStageWheel, pdfPageFromScroll, revealPdfPage, unbindViewerStage, viewerCanvases, } from '@/js/utils/documentViewerStage.js'
+import {
+  bindViewerStage, handlePdfStageWheel, pdfPageFromScroll, pdfScrollTop,
+  readPdfScrollPosition, revealPdfPage, unbindViewerStage, viewerCanvases,
+} from '@/js/utils/documentViewerStage.js'
 
 const ZOOM_MIN = 0.15
 const ZOOM_MAX = 3
@@ -136,10 +139,13 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  trackPdfScroll: { type: Boolean, default: false },
+  instantPdfNavigation: { type: Boolean, default: false },
   highlight: { type: String, default: '' },
   additionalHighlights: { type: Array, default: () => [] },
   initialPage: { type: Number, default: 0 },
 })
+const emit = defineEmits(['pdf-scroll'])
 
 const { t } = useAppI18n()
 const loading = ref(false)
@@ -159,7 +165,9 @@ const stageRef = ref(null)
 const searchQuery = ref('')
 const searchIndex = ref(0)
 const searchTotal = ref(0)
+const searchHighlights = createDocumentSearchHighlights()
 let pdfDoc = null
+let pdfRenderer = null
 let docxNative = null
 let loadToken = 0
 let renderToken = 0
@@ -170,7 +178,11 @@ let stageObserver = null
 let pdfPageCss = null
 let zoomTouched = false
 let applyingFit = false
+let mirroredScrollTop = null
 
+const pdfScrollReady = computed(() => (
+  kind.value === DOCUMENT_PREVIEW_KIND.PDF && !loading.value && !errorText.value && Boolean(canvasStyles.value.length)
+))
 const zoomLabel = computed(() => `${Math.round(zoom.value * 100)}%`)
 const pdfCols = computed(() => layoutColumns(pagesPerView.value))
 const isDocxFitWidth = computed(() => kind.value === DOCUMENT_PREVIEW_KIND.DOCX && (pagesPerView.value === DOCX_PAGES_FIT_WIDTH || pagesPerView.value >= 4))
@@ -192,8 +204,26 @@ function pdfPageAria(n) {
 }
 
 function goPage(next) {
-  page.value = revealPdfPage(stageRef.value, next, pagesPerView.value, pageCount.value)
+  const behavior = props.instantPdfNavigation ? 'instant' : 'smooth'
+  page.value = revealPdfPage(stageRef.value, next, pagesPerView.value, pageCount.value, behavior)
 }
+
+function getPdfScrollPosition() {
+  if (!pdfScrollReady.value || !stageRef.value) return null
+  const rowStart = pdfPageFromScroll(stageRef.value, pageCount.value, pagesPerView.value)
+  return readPdfScrollPosition(stageRef.value, rowStart, pagesPerView.value)
+}
+
+function scrollToPdfPosition(position) {
+  const stage = stageRef.value
+  if (!pdfScrollReady.value || !stage) return
+  const top = pdfScrollTop(stage, position, pagesPerView.value)
+  if (top == null || Math.abs(stage.scrollTop - top) < 1) return
+  stage.scrollTo({ top, behavior: 'instant' })
+  mirroredScrollTop = stage.scrollTop
+}
+
+defineExpose({ pdfScrollReady, getPdfScrollPosition, scrollToPdfPosition })
 
 function onStageScroll() {
   if (kind.value !== DOCUMENT_PREVIEW_KIND.PDF || !stageRef.value) {
@@ -202,6 +232,13 @@ function onStageScroll() {
   const rowStart = pdfPageFromScroll(stageRef.value, pageCount.value, pagesPerView.value)
   if (rowStart !== page.value) {
     page.value = rowStart
+  }
+  // Отражённая прокрутка обновляет номер страницы, но не двигает первый документ обратно.
+  const mirrored = mirroredScrollTop === stageRef.value.scrollTop
+  mirroredScrollTop = null
+  if (props.trackPdfScroll && pdfScrollReady.value && !mirrored) {
+    const position = readPdfScrollPosition(stageRef.value, rowStart, pagesPerView.value)
+    if (position) emit('pdf-scroll', position)
   }
 }
 
@@ -301,6 +338,8 @@ async function downloadFile() {
 function resetView() {
   initialPagePending = props.initialPage > 0
   renderToken += 1
+  mirroredScrollTop = null
+  pdfRenderer?.clear()
   pdfDoc = null
   page.value = 1
   pageCount.value = 1
@@ -316,7 +355,7 @@ function resetView() {
   if (docxHost.value) {
     docxHost.value.replaceChildren()
   }
-  clearDocumentSearch()
+  searchHighlights.clear()
 }
 
 function sourcePage(page = props.initialPage) {
@@ -343,7 +382,9 @@ function runSearch(index, scroll = true) {
       page ? (page <= pageCount.value ? sourcePage(page) : null) : host, text, true,
     ))
     : []
-  const applied = applyDocumentSearch(target || host, searchQuery.value, index, { loose, pageExcerpt: Boolean(target), additional })
+  const applied = applyDocumentSearch(target || host, searchQuery.value, index, {
+    loose, pageExcerpt: Boolean(target), additional, highlights: searchHighlights,
+  })
   searchTotal.value = applied.total
   searchIndex.value = applied.index
   const range = applied.ranges[applied.index]
@@ -363,13 +404,12 @@ function stepSearch(delta) {
 }
 
 async function renderPdfStrip() {
-  if (!pdfDoc || kind.value !== DOCUMENT_PREVIEW_KIND.PDF) {
+  const openedPdf = pdfDoc
+  if (!openedPdf || kind.value !== DOCUMENT_PREVIEW_KIND.PDF) {
     return
   }
   const token = ++renderToken
-  const { cancelPdfPageRenders, pdfPageViewport, renderPdfPage, renderPdfTextLayer } = await import(
-    '@/js/utils/documentViewerPdf.js'
-  )
+  const { pdfPageViewport } = await import('@/js/utils/documentViewerPdf.js')
   const total = pageCount.value
   const rotation = pageRotation(orientation.value)
   const stage = await waitForBox(() => stageRef.value)
@@ -380,7 +420,7 @@ async function renderPdfStrip() {
   const loaded = []
   const sizes = []
   for (let number = 1; number <= total; number += 1) {
-    const pdfPage = await pdfDoc.getPage(number)
+    const pdfPage = await openedPdf.getPage(number)
     if (token !== renderToken) {
       return
     }
@@ -397,7 +437,7 @@ async function renderPdfStrip() {
   }
   syncPdfFit(sizes, true)
   const scale = zoom.value * PDF_CSS_UNITS
-  cancelPdfPageRenders({ scale, rotation })
+  pdfRenderer.cancelRenders({ scale, rotation })
   canvasStyles.value = sizes.map((size) => ({
     width: `${Math.floor(size.width * scale)}px`,
     height: `${Math.floor(size.height * scale)}px`,
@@ -423,7 +463,7 @@ async function renderPdfStrip() {
       return
     }
     try {
-      const size = await renderPdfPage(loaded[index], canvas, scale, {
+      const size = await pdfRenderer.renderPage(loaded[index], canvas, scale, {
         rotation,
         stillCurrent: () => token === renderToken,
       })
@@ -432,7 +472,7 @@ async function renderPdfStrip() {
       }
       const textHost = canvas.parentElement?.querySelector('.document-viewer__text')
       if (textHost) {
-        await renderPdfTextLayer(loaded[index], textHost, scale, {
+        await pdfRenderer.renderTextLayer(loaded[index], textHost, scale, {
           rotation,
           stillCurrent: () => token === renderToken,
         })
@@ -485,12 +525,14 @@ async function loadDocument() {
     }
     kind.value = result.kind
     if (result.kind === DOCUMENT_PREVIEW_KIND.PDF) {
-      const { clearPdfPageCache, openPdfDocument } = await import('@/js/utils/documentViewerPdf.js')
-      clearPdfPageCache()
-      pdfDoc = await openPdfDocument(await result.blob.arrayBuffer())
+      const { createPdfPageRenderer, openPdfDocument } = await import('@/js/utils/documentViewerPdf.js')
+      const openedPdf = await openPdfDocument(await result.blob.arrayBuffer())
       if (token !== loadToken) {
+        await openedPdf.destroy()
         return
       }
+      pdfRenderer ??= createPdfPageRenderer()
+      pdfDoc = openedPdf
       pageCount.value = pdfDoc.numPages || 1
     } else if (result.kind === DOCUMENT_PREVIEW_KIND.DOCX) {
       docxBuffer = await result.blob.arrayBuffer()
@@ -554,13 +596,11 @@ watch(stageRef, (el, prev) => {
 onUnmounted(() => {
   loadToken += 1
   renderToken += 1
-  clearDocumentSearch()
+  searchHighlights.clear()
+  pdfRenderer?.clear()
   pdfDoc = null
   window.clearTimeout(resizeTimer)
   window.clearTimeout(searchTimer)
-  import('@/js/utils/documentViewerPdf.js').then(({ clearPdfPageCache }) => {
-    clearPdfPageCache()
-  }).catch(() => {})
   unbindStage(stageRef.value)
   if (stageObserver) {
     stageObserver.disconnect()
@@ -586,6 +626,23 @@ onUnmounted(() => {
 
 .document-viewer--compact {
   min-height: 14rem;
+
+  .document-viewer__toolbar {
+    gap: 0.4rem 0.5rem;
+    padding-inline: 0.5rem;
+  }
+
+  .document-viewer__page {
+    min-width: 4.25rem;
+  }
+
+  .document-viewer__zoom-label {
+    min-width: 2.5rem;
+  }
+
+  .document-viewer__find :deep(.search-input) {
+    --search-input-font-size: 0.875rem;
+  }
 }
 
 .document-viewer__toolbar {

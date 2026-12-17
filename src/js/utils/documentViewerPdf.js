@@ -83,10 +83,23 @@ export function pdfPageViewport(page, { scale = 1, rotation = 0 } = {}) {
 }
 
 const PAGE_CACHE_LIMIT = 6
-const pageCache = new Map()
-const inflightBitmaps = new Map()
-const activeRenderTasks = new Set()
-let cacheEpoch = 0
+
+export function createPdfPageRenderer() {
+  // Номер страницы и масштаб уникальны только внутри одного открытого документа.
+  const state = {
+    pageCache: new Map(),
+    inflightBitmaps: new Map(),
+    activeRenderTasks: new Set(),
+    activeTextLayers: new Set(),
+    cacheEpoch: 0,
+  }
+  return {
+    renderPage: (page, canvas, scale, options) => renderPdfPage(state, page, canvas, scale, options),
+    renderTextLayer: (page, container, scale, options) => renderPdfTextLayer(state, page, container, scale, options),
+    cancelRenders: (options) => cancelPdfPageRenders(state.activeRenderTasks, options),
+    clear: () => clearPdfPageCache(state),
+  }
+}
 
 function isCancelledRender(error) {
   const name = error?.name || ''
@@ -105,7 +118,7 @@ function bitmapKey(pageNumber, scale, rotation, ratio) {
   return `${pageNumber}:${scale}:${rotation}:${ratio}`
 }
 
-function rememberBitmap(key, entry) {
+function rememberBitmap(pageCache, key, entry) {
   if (pageCache.has(key)) {
     pageCache.delete(key)
   }
@@ -126,7 +139,7 @@ function paintCached(canvas, entry) {
   context.drawImage(entry.canvas, 0, 0)
 }
 
-async function renderOffscreen(page, scale, rotation, ratio) {
+async function renderOffscreen(activeRenderTasks, page, scale, rotation, ratio) {
   const viewport = pdfPageViewport(page, { scale, rotation })
   const displayWidth = Math.floor(viewport.width)
   const displayHeight = Math.floor(viewport.height)
@@ -158,21 +171,22 @@ async function renderOffscreen(page, scale, rotation, ratio) {
   }
 }
 
-function ensurePageBitmap(page, scale, rotation, ratio) {
+function ensurePageBitmap(state, page, scale, rotation, ratio) {
+  const { pageCache, inflightBitmaps, activeRenderTasks } = state
   const key = bitmapKey(page.pageNumber, scale, rotation, ratio)
   const cached = pageCache.get(key)
   if (cached) {
-    rememberBitmap(key, cached)
+    rememberBitmap(pageCache, key, cached)
     return Promise.resolve(cached)
   }
   const pending = inflightBitmaps.get(key)
   if (pending) {
     return pending
   }
-  const epoch = cacheEpoch
-  const job = renderOffscreen(page, scale, rotation, ratio).then((entry) => {
-    if (epoch === cacheEpoch) {
-      rememberBitmap(key, entry)
+  const epoch = state.cacheEpoch
+  const job = renderOffscreen(activeRenderTasks, page, scale, rotation, ratio).then((entry) => {
+    if (epoch === state.cacheEpoch) {
+      rememberBitmap(pageCache, key, entry)
     }
     return entry
   }).finally(() => {
@@ -184,7 +198,7 @@ function ensurePageBitmap(page, scale, rotation, ratio) {
   return job
 }
 
-export function cancelPdfPageRenders(options = {}) {
+function cancelPdfPageRenders(activeRenderTasks, options = {}) {
   const keepScale = Object.prototype.hasOwnProperty.call(options, 'scale')
   for (const record of activeRenderTasks) {
     if (keepScale && record.scale === options.scale && record.rotation === normalizedRotation(options.rotation)) {
@@ -198,8 +212,6 @@ export function cancelPdfPageRenders(options = {}) {
   }
 }
 
-const activeTextLayers = new Set()
-
 function releasePdfTextMeasureCanvas() {
   const cleanup = pdfjsLib?.TextLayer?.cleanup
   if (!cleanup) {
@@ -212,7 +224,7 @@ function releasePdfTextMeasureCanvas() {
   }
 }
 
-function cancelActiveTextLayers() {
+function cancelActiveTextLayers(activeTextLayers) {
   for (const layer of [...activeTextLayers]) {
     try {
       layer.cancel()
@@ -222,12 +234,12 @@ function cancelActiveTextLayers() {
   }
 }
 
-export function clearPdfPageCache() {
-  cacheEpoch += 1
-  cancelPdfPageRenders()
-  pageCache.clear()
-  inflightBitmaps.clear()
-  cancelActiveTextLayers()
+function clearPdfPageCache(state) {
+  state.cacheEpoch += 1
+  cancelPdfPageRenders(state.activeRenderTasks)
+  state.pageCache.clear()
+  state.inflightBitmaps.clear()
+  cancelActiveTextLayers(state.activeTextLayers)
   // cancel снимает слой с учёта в микрозадаче promise, раньше этого cleanup.
   queueMicrotask(releasePdfTextMeasureCanvas)
 }
@@ -246,7 +258,7 @@ function bumpTextGeneration(container) {
  * Ширину задаёт CSS-переменная pdf.js от масштаба листа, не от пикселей холста,
  * иначе поиск браузера попадает мимо глифов.
  */
-export async function renderPdfTextLayer(page, container, scale, options = {}) {
+async function renderPdfTextLayer({ activeTextLayers }, page, container, scale, options = {}) {
   if (!container) {
     return null
   }
@@ -302,11 +314,11 @@ export async function renderPdfTextLayer(page, container, scale, options = {}) {
   return layer
 }
 
-export async function renderPdfPage(page, canvas, scale, options = {}) {
+async function renderPdfPage(state, page, canvas, scale, options = {}) {
   const ratio = pixelRatio()
   const rotation = normalizedRotation(options.rotation)
   try {
-    const entry = await ensurePageBitmap(page, scale, rotation, ratio)
+    const entry = await ensurePageBitmap(state, page, scale, rotation, ratio)
     if (options.stillCurrent && !options.stillCurrent()) {
       return null
     }
@@ -318,15 +330,4 @@ export async function renderPdfPage(page, canvas, scale, options = {}) {
     }
     throw error
   }
-}
-
-export function warmPdfPage(page, scale, options = {}) {
-  const ratio = pixelRatio()
-  const rotation = normalizedRotation(options.rotation)
-  return ensurePageBitmap(page, scale, rotation, ratio).then(() => null).catch((error) => {
-    if (isCancelledRender(error)) {
-      return null
-    }
-    throw error
-  })
 }

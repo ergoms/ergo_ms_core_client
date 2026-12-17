@@ -7,24 +7,29 @@ function highlightsAvailable() {
   return typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined'
 }
 
-function paintHighlight(name, ranges) {
-  if (!highlightsAvailable()) {
-    return
-  }
-  if (!ranges.length) {
-    CSS.highlights.delete(name)
-    return
-  }
-  const highlight = new Highlight()
-  for (const range of ranges) {
-    highlight.add(range)
-  }
-  CSS.highlights.set(name, highlight)
-}
+export function createDocumentSearchHighlights() {
+  const painted = new Map()
 
-export function clearDocumentSearch() {
-  paintHighlight(HITS, [])
-  paintHighlight(CURRENT, [])
+  function paint(name, ranges) {
+    if (!highlightsAvailable()) return
+    const registry = CSS.highlights
+    const highlight = registry.get(name) || new Highlight()
+    for (const range of painted.get(name) || []) highlight.delete(range)
+    for (const range of ranges) highlight.add(range)
+    if (ranges.length) painted.set(name, ranges)
+    else painted.delete(name)
+    if (highlight.size) registry.set(name, highlight)
+    else registry.delete(name)
+  }
+
+  return {
+    paintHits: (ranges) => paint(HITS, ranges),
+    paintCurrent: (ranges) => paint(CURRENT, ranges),
+    clear() {
+      paint(HITS, [])
+      paint(CURRENT, [])
+    },
+  }
 }
 
 function textChunks(root) {
@@ -138,8 +143,8 @@ function collectLooseHitsIn(root, query) {
 export function applyDocumentSearch(root, query, index = 0, options = {}) {
   const prepared = prepareNeedle(query)
   if (!prepared || !root) {
-    paintHighlight(HITS, options.additional || [])
-    paintHighlight(CURRENT, [])
+    options.highlights?.paintHits(options.additional || [])
+    options.highlights?.paintCurrent([])
     return { ranges: [], total: 0, index: 0 }
   }
   // Мягкий поиск даёт фрагмент из нескольких диапазонов: слова формулировки без чужих слов между ними.
@@ -151,8 +156,8 @@ export function applyDocumentSearch(root, query, index = 0, options = {}) {
   const current = total ? ((Number(index) % total) + total) % total : 0
   const rest = total ? hits.filter((_, item) => item !== current).flat() : []
   const active = total ? hits[current] : []
-  paintHighlight(HITS, [...rest, ...(options.additional || [])])
-  paintHighlight(CURRENT, active)
+  options.highlights?.paintHits([...rest, ...(options.additional || [])])
+  options.highlights?.paintCurrent(active)
   return { ranges: hits.map((hit) => hit[0]), hits, total, index: current }
 }
 

@@ -1,5 +1,7 @@
 import { layoutColumns } from '@/js/utils/documentViewerLayout.js'
 
+const PDF_ROW_INSET = 12
+
 export function viewerCanvases(stage) {
   if (!stage) {
     return []
@@ -11,13 +13,13 @@ function canvasScrollTop(canvas, stage) {
   return stage.scrollTop + canvas.getBoundingClientRect().top - stage.getBoundingClientRect().top
 }
 
-export function revealPdfPage(stage, next, perView, pageCount) {
+export function revealPdfPage(stage, next, perView, pageCount, behavior = 'smooth') {
   const cols = layoutColumns(perView)
   const raw = Math.min(Math.max(1, Number(next) || 1), pageCount || 1)
   const rowStart = Math.floor((raw - 1) / cols) * cols + 1
   const canvas = viewerCanvases(stage)[rowStart - 1]
   if (canvas && stage) {
-    stage.scrollTo({ top: Math.max(0, canvasScrollTop(canvas, stage) - 12), behavior: 'smooth' })
+    stage.scrollTo({ top: Math.max(0, canvasScrollTop(canvas, stage) - PDF_ROW_INSET), behavior })
   }
   return rowStart
 }
@@ -36,6 +38,32 @@ export function pdfPageFromScroll(stage, pageCount, perView) {
     }
   }
   return Math.floor((current - 1) / cols) * cols + 1
+}
+
+function pdfRowBounds(stage, canvases, row, cols) {
+  const top = Math.max(0, canvasScrollTop(canvases[row], stage) - PDF_ROW_INSET)
+  const next = canvases[row + cols]
+  const end = next ? canvasScrollTop(next, stage) - PDF_ROW_INSET : stage.scrollHeight - stage.clientHeight
+  return { top, length: Math.max(0, end - top) }
+}
+
+export function readPdfScrollPosition(stage, page, perView) {
+  const canvases = viewerCanvases(stage)
+  if (!canvases[page - 1]) return null
+  const { top, length } = pdfRowBounds(stage, canvases, page - 1, layoutColumns(perView))
+  const offset = length ? Math.min(1, Math.max(0, (stage.scrollTop - top) / length)) : 0
+  return { page, offset }
+}
+
+export function pdfScrollTop(stage, { page, offset }, perView) {
+  const canvases = viewerCanvases(stage)
+  if (!canvases.length) return null
+  const maxTop = Math.max(0, stage.scrollHeight - stage.clientHeight)
+  if (page > canvases.length) return maxTop
+  const cols = layoutColumns(perView)
+  const row = Math.floor((page - 1) / cols) * cols
+  const { top, length } = pdfRowBounds(stage, canvases, row, cols)
+  return Math.min(maxTop, top + length * offset)
 }
 
 export function handlePdfStageWheel(event, ctx) {
