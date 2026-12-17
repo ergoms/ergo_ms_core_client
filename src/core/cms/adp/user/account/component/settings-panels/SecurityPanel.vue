@@ -8,6 +8,7 @@ import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { useProfile } from '@/core/cms/js/profileService.js'
 import { useToast } from '@/js/utils/toast.js'
 import {
+  EXTERNAL_LINKS_CHANGE_EVENT,
   externalLinkSettingsKey,
   readExternalLinkPreferences,
   updateExternalLinkPreferences,
@@ -32,19 +33,17 @@ const { getDevices, deleteDevice, formatDeviceData } = useProfile()
 
 const privacyLockedValue = ref('private')
 const showPasswordModal = ref(false)
-const warnOnExternalLinks = ref(true)
+const linkSettings = ref(readExternalLinkPreferences())
 
 function syncLinkSettings() {
-  warnOnExternalLinks.value = readExternalLinkPreferences().enabled
+  linkSettings.value = readExternalLinkPreferences()
 }
 
 function changeLinkWarning(event) {
   if (!updateExternalLinkPreferences({ enabled: event.target.checked })) {
-    event.target.checked = warnOnExternalLinks.value
+    event.target.checked = linkSettings.value.enabled
     toast.error(t('settings.security.externalLinks.saveFailed'))
-    return
   }
-  syncLinkSettings()
 }
 
 function resetLinkPermissions() {
@@ -55,7 +54,7 @@ function resetLinkPermissions() {
   }
 }
 
-watch(externalLinkSettingsKey, syncLinkSettings, { immediate: true })
+watch(externalLinkSettingsKey, syncLinkSettings)
 
 const loading = ref(true)
 const devices = ref([])
@@ -142,10 +141,14 @@ watch(
 )
 
 onMounted(() => {
+  window.addEventListener(EXTERNAL_LINKS_CHANGE_EVENT, syncLinkSettings)
   window.addEventListener('storage', syncLinkSettings)
   fetchDevices()
 })
-onBeforeUnmount(() => window.removeEventListener('storage', syncLinkSettings))
+onBeforeUnmount(() => {
+  window.removeEventListener(EXTERNAL_LINKS_CHANGE_EVENT, syncLinkSettings)
+  window.removeEventListener('storage', syncLinkSettings)
+})
 </script>
 
 <template>
@@ -165,7 +168,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', syncLinkSettings))
     </SettingsCard>
 
     <h2 class="security-panel__caption">{{ t('settings.security.externalLinks.title') }}</h2>
-    <SettingsCard class="security-panel__stack" :show-footer="warnOnExternalLinks">
+    <SettingsCard class="security-panel__stack" :show-footer="linkSettings.enabled && linkSettings.hosts.length > 0">
       <SettingsCardRow
         :label="t('settings.security.externalLinks.enabled')"
         :hint="t('settings.security.externalLinks.hint')"
@@ -179,7 +182,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', syncLinkSettings))
             type="checkbox"
             class="form-check-input"
             role="switch"
-            :checked="warnOnExternalLinks"
+            :checked="linkSettings.enabled"
             :disabled="!externalLinkSettingsKey"
             @change="changeLinkWarning"
           />
