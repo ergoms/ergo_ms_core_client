@@ -126,10 +126,8 @@ function prefetchItemRoute() {
 const handleClick = (event) => {
   event.preventDefault()
   
-  // Проверяем, является ли элемент внешней ссылкой
-  const externalUrl = props.item.externalUrl
-  if (props.item.item_type === 'external' && externalUrl) {
-    window.open(externalUrl, '_blank', 'noopener,noreferrer')
+  if (props.item.item_type === 'external' && props.item.externalUrl) {
+    emit('navigate', props.item)
     return
   }
   
@@ -319,4 +317,4 @@ const itemIconName = computed(() =>
     }
   }
 }
-</style> 
+</style>

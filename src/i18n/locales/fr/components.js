@@ -107,6 +107,13 @@ export default {
   sideDrawer: {
     close: 'Fermer',
   },
+  externalLink: {
+    title: 'Ouverture d’un site externe',
+    destination: 'Vous allez accéder au site {host}.',
+    warning: 'Assurez-vous que ce site est digne de confiance. Les administrateurs du système ne sont pas responsables de son contenu.',
+    remember: 'Ne plus m’avertir pour ce site',
+    open: 'Continuer',
+  },
   confirm: {
     title: 'Confirmation',
     message: 'Êtes-vous sûr ?',

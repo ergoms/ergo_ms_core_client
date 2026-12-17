@@ -14,6 +14,7 @@
  */
 
 import { downloadBlob, extractFilenameFromHeaders } from './file-helpers.js'
+import { openWebLink } from './externalLinks.js'
 
 export const MEDIA_DOWNLOAD_MODE = Object.freeze({
   ATTACHMENT: 'attachment',
@@ -160,11 +161,6 @@ function downloadViaAnchor(url, filename) {
   return true
 }
 
-function openInNewTab(url) {
-  const win = window.open(url, '_blank', 'noopener,noreferrer')
-  return Boolean(win)
-}
-
 async function downloadViaBlob(url, filename) {
   const response = await fetch(url, { credentials: 'same-origin', mode: 'cors' })
   if (!response.ok) {
@@ -198,7 +194,7 @@ export async function downloadMedia(url, options = {}) {
   const mode = options.mode || MEDIA_DOWNLOAD_MODE.ATTACHMENT
 
   if (mode === MEDIA_DOWNLOAD_MODE.NEW_TAB) {
-    return openInNewTab(withoutMediaDownloadParam(safeUrl))
+    return openWebLink(withoutMediaDownloadParam(safeUrl))
   }
 
   if (mode === MEDIA_DOWNLOAD_MODE.BLOB) {

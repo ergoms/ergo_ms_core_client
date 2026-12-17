@@ -29,7 +29,7 @@ import { useMenuWidth } from './composables/useMenuWidth'
 import { useMenuNavigation } from './composables/useMenuNavigation'
 import { useMenuIconSizes, MENU_ICON_SIZES_KEY } from './composables/useMenuIconSizes'
 import { MENU_PEEK_STATE_KEY } from './composables/useMenuPeekState.js'
-import { safeNavigateByName } from './composables/safeMenuNavigate.js'
+import { navigateMenuItem } from './composables/safeMenuNavigate.js'
 import {
   getContentLayoutPadding,
   getMenuRightEdgeTarget,
@@ -39,7 +39,7 @@ import {
   readMenuCollapsedPreference,
   writeMenuCollapsedPreference,
 } from './composables/useMenuCollapsedPreference.js'
-import { isOffcanvasSidebarOpen, openOffcanvasSidebar } from '@/js/useOffcanvasSidebarStore.js'
+import { isOffcanvasSidebarOpen } from '@/js/useOffcanvasSidebarStore.js'
 import { SHELL_DESKTOP_MIN } from '@/composables/useBreakpoint.js'
 import tokenService from '@/core/cms/js/tokenService.js'
 import { whenSessionReady } from '@/js/sessionReady.js'
@@ -480,22 +480,7 @@ const setToolbarDropdownActive = (active) => {
   }
 }
 
-const handleNavigate = (item) => {
-  const externalUrl = item.externalUrl
-  if (item.item_type === 'external' && externalUrl) {
-    window.open(externalUrl, '_blank', 'noopener,noreferrer')
-    return
-  }
-
-  if (item.isOffcanvas && item.page) {
-    openOffcanvasSidebar(item.page)
-    return
-  }
-
-  if (item.routeName) {
-    safeNavigateByName(router, item.routeName)
-  }
-}
+const handleNavigate = (item) => navigateMenuItem(router, item)
 
 // Следим за изменениями в меню — только после завершения bootstrap
 watch(menuSections, () => {
@@ -594,49 +579,27 @@ onMounted(async () => {
     await userStore.ensureUserReady()
   }
 
-  if (!tokenService.getAccess()) {
+  const signedIn = Boolean(tokenService.getAccess())
+  const skipLoad = !signedIn || (isMenuReady.value && isMenuCacheFresh())
+  if (skipLoad) {
     isMenuReady.value = true
     await finishMenuBootstrap()
-    scheduleLayoutOffsetSync()
-    setupWidthTracking(onWindowResize)
-    menuRef.value?.addEventListener('transitionend', onMenuTransitionEnd)
-    await nextTick()
-    syncMenuScrollShadow()
-    menuScrollRef.value?.addEventListener('scroll', onMenuScroll, { passive: true })
-    return
-  }
-
-  if (isMenuReady.value && isMenuCacheFresh()) {
-    await finishMenuBootstrap()
-    scheduleLayoutOffsetSync()
-    if (isCollapsed.value) {
-      isHovering.value = false
-    }
-    setupWidthTracking(onWindowResize)
-    menuRef.value?.addEventListener('transitionend', onMenuTransitionEnd)
-    await nextTick()
-    syncMenuScrollShadow()
-    menuScrollRef.value?.addEventListener('scroll', onMenuScroll, { passive: true })
-    return
-  }
-
-  if (!isMenuReady.value) {
-    await loadMenu()
-    isMenuReady.value = true
-    applyInitialMenuLayout()
   } else {
     await loadMenu()
+    if (!isMenuReady.value) {
+      isMenuReady.value = true
+      applyInitialMenuLayout()
+    }
   }
 
   scheduleLayoutOffsetSync()
-
-  if (isCollapsed.value) {
+  if (signedIn && isCollapsed.value) {
     isHovering.value = false
   }
-
   setupWidthTracking(onWindowResize)
-
-  await finishMenuBootstrap()
+  if (!skipLoad) {
+    await finishMenuBootstrap()
+  }
 
   menuRef.value?.addEventListener('transitionend', onMenuTransitionEnd)
   await nextTick()

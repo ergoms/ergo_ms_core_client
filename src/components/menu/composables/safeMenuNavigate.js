@@ -1,4 +1,17 @@
+import { openOffcanvasSidebar } from '@/js/useOffcanvasSidebarStore.js'
+import { openWebLink } from '@/js/utils/externalLinks.js'
+
 export const NOT_FOUND_ROUTE_NAME = 'NotFound'
+
+export function navigateMenuItem(router, item) {
+  if (item.item_type === 'external' && item.externalUrl) {
+    return openWebLink(item.externalUrl)
+  }
+  if (item.isOffcanvas && item.page) {
+    return openOffcanvasSidebar(item.page)
+  }
+  return safeNavigateByName(router, item.routeName)
+}
 
 export function normalizeMenuRoutePath(path) {
   if (!path) return ''

@@ -1,6 +1,11 @@
 <script setup>
-import { defineAsyncComponent } from 'vue'
-import { confirmDialog, choiceDialog, cancelConfirmDialog, cancelChoiceDialog } from '@/js/utils/confirm.js'
+import { defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue'
+import {
+  confirmDialog, choiceDialog, externalLinkDialog,
+  cancelConfirmDialog, cancelChoiceDialog, closeExternalLinkDialog,
+} from '@/js/utils/confirm.js'
+import { installExternalLinkGuard } from '@/js/utils/externalLinks.js'
+import { externalLinkSettingsKey } from '@/js/utils/externalLinkPreferences.js'
 
 function lazyDialog(loader, cancel) {
   return defineAsyncComponent({
@@ -15,9 +20,28 @@ function lazyDialog(loader, cancel) {
 
 const ConfirmDialog = lazyDialog(() => import('./ConfirmDialog.vue'), cancelConfirmDialog)
 const ChoiceDialog = lazyDialog(() => import('./ChoiceDialog.vue'), cancelChoiceDialog)
+const ExternalLinkDialog = lazyDialog(() => import('./ExternalLinkDialog.vue'), closeExternalLinkDialog)
+
+let removeLinkGuard
+onMounted(() => {
+  removeLinkGuard = installExternalLinkGuard()
+})
+watch(externalLinkSettingsKey, () => closeExternalLinkDialog())
+onBeforeUnmount(() => {
+  removeLinkGuard?.()
+  closeExternalLinkDialog()
+})
 </script>
 
 <template>
+  <ExternalLinkDialog
+    v-if="externalLinkDialog"
+    :hostname="externalLinkDialog.hostname"
+    :can-remember="externalLinkDialog.canRemember"
+    @confirm="closeExternalLinkDialog"
+    @cancel="closeExternalLinkDialog()"
+  />
+
   <ConfirmDialog
     v-if="confirmDialog.show"
     :show="confirmDialog.show"

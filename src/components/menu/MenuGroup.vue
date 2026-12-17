@@ -179,9 +179,8 @@ function prefetchGroupRoute() {
 function routeClick(event) {
   event.preventDefault() // Всегда блокируем стандартную навигацию RouterLink
 
-  const externalUrl = props.data.externalUrl
-  if (props.data.item_type === 'external' && externalUrl) {
-    window.open(externalUrl, '_blank', 'noopener,noreferrer')
+  if (props.data.item_type === 'external' && props.data.externalUrl) {
+    emit('navigate', props.data)
     return
   }
 

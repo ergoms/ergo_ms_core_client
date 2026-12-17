@@ -107,6 +107,14 @@ export default {
   },
   security: {
     title: 'Sécurité',
+    externalLinks: {
+      title: 'Liens externes',
+      enabled: 'M’avertir avant d’ouvrir un site externe',
+      hint: 'Ce réglage et les autorisations par site s’appliquent uniquement dans ce navigateur.',
+      reset: 'Réinitialiser les autorisations des sites externes',
+      resetDone: 'Les autorisations des sites externes ont été réinitialisées.',
+      saveFailed: 'Impossible d’enregistrer les réglages des liens externes dans ce navigateur.',
+    },
     changePassword: 'Changer le mot de passe',
     changePasswordBtn: 'Changer le mot de passe',
     devices: 'Appareils actifs',

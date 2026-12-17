@@ -40,6 +40,7 @@ function sharedDialogs() {
     root[SHARED_KEY] = {
       confirmDialog: ref(emptyConfirmState()),
       choiceDialog: ref(emptyChoiceState()),
+      externalLinkDialog: ref(null),
       confirmResolver: null,
       choiceResolver: null,
     }
@@ -49,6 +50,23 @@ function sharedDialogs() {
 
 export const confirmDialog = sharedDialogs().confirmDialog
 export const choiceDialog = sharedDialogs().choiceDialog
+export const externalLinkDialog = sharedDialogs().externalLinkDialog
+
+export function confirmExternalLink(hostname, canRemember) {
+  return new Promise((resolve) => {
+    if (externalLinkDialog.value) {
+      resolve(null)
+      return
+    }
+    externalLinkDialog.value = { hostname, canRemember, resolve }
+  })
+}
+
+export function closeExternalLinkDialog(result = null) {
+  const pending = externalLinkDialog.value
+  externalLinkDialog.value = null
+  pending?.resolve(result)
+}
 
 function settleConfirm(result) {
   const shared = sharedDialogs()

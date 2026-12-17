@@ -107,6 +107,14 @@ export default {
   },
   security: {
     title: 'Security',
+    externalLinks: {
+      title: 'External links',
+      enabled: 'Warn me before opening an external site',
+      hint: 'This setting and site permissions apply only in this browser.',
+      reset: 'Reset permissions for external sites',
+      resetDone: 'External site permissions have been reset.',
+      saveFailed: 'Could not save external link settings in this browser.',
+    },
     changePassword: 'Change password',
     changePasswordBtn: 'Change password',
     devices: 'Active devices',

@@ -9,6 +9,7 @@ import LucideIcon from '@/components/LucideIcon.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { formatDateTime, formatDateWeekdayTime, formatTime, formatWeekday } from '@/js/utils/timeUtils.js'
 import { useToast } from '@/js/utils/toast.js'
+import { openWebLink } from '@/js/utils/externalLinks.js'
 import { enterNotificationScope } from '@/core/notifications/js/enterNotificationScope.js'
 import { expandedNotificationId } from '@/core/notifications/js/expandedNotification.js'
 
@@ -128,8 +129,7 @@ async function onBodyClick() {
   expandedNotificationId.value = null
 }
 
-async function navigate() {
-  const item = props.notification
+async function activate(item) {
   const entered = await enterNotificationScope(item.scope_ref)
   if (!entered.success) {
     try {
@@ -137,26 +137,30 @@ async function navigate() {
     } catch {
       /* тост — best effort */
     }
-    return
+    return false
   }
 
   emit('activate', item)
   emit('mark-read', item.id)
+  return true
+}
 
+async function navigate() {
+  const item = props.notification
+  if (!item.route?.name && /^(?:https?:)?\/\//i.test(item.link_url?.trim())) {
+    await openWebLink(item.link_url, { beforeOpen: () => activate(item) })
+    return
+  }
+
+  if (!await activate(item)) return
   if (item.route?.name) {
     await router.push({
       name: item.route.name,
       params: item.route.params || {},
       query: item.route.query || {},
     })
-    return
-  }
-  if (item.link_url) {
-    if (/^https?:\/\//i.test(item.link_url)) {
-      window.open(item.link_url, '_blank', 'noopener')
-    } else {
-      await router.push(item.link_url)
-    }
+  } else if (item.link_url) {
+    await router.push(item.link_url)
   }
 }
 

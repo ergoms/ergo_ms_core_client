@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, onMounted, watch, defineAsyncComponent } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import SelectBox from '@/components/SelectBox.vue'
 import SettingsCard from '@/components/SettingsCard.vue'
 import SettingsCardRow from '@/components/SettingsCardRow.vue'
@@ -7,6 +7,11 @@ import LoadingContentArea from '@/components/LoadingContentArea.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { useProfile } from '@/core/cms/js/profileService.js'
 import { useToast } from '@/js/utils/toast.js'
+import {
+  externalLinkSettingsKey,
+  readExternalLinkPreferences,
+  updateExternalLinkPreferences,
+} from '@/js/utils/externalLinkPreferences.js'
 import { logError } from '@/js/utils/logError.js'
 import SessionCard from './SessionCard.vue'
 
@@ -27,6 +32,30 @@ const { getDevices, deleteDevice, formatDeviceData } = useProfile()
 
 const privacyLockedValue = ref('private')
 const showPasswordModal = ref(false)
+const warnOnExternalLinks = ref(true)
+
+function syncLinkSettings() {
+  warnOnExternalLinks.value = readExternalLinkPreferences().enabled
+}
+
+function changeLinkWarning(event) {
+  if (!updateExternalLinkPreferences({ enabled: event.target.checked })) {
+    event.target.checked = warnOnExternalLinks.value
+    toast.error(t('settings.security.externalLinks.saveFailed'))
+    return
+  }
+  syncLinkSettings()
+}
+
+function resetLinkPermissions() {
+  if (updateExternalLinkPreferences({ hosts: [] })) {
+    toast.success(t('settings.security.externalLinks.resetDone'))
+  } else {
+    toast.error(t('settings.security.externalLinks.saveFailed'))
+  }
+}
+
+watch(externalLinkSettingsKey, syncLinkSettings, { immediate: true })
 
 const loading = ref(true)
 const devices = ref([])
@@ -113,8 +142,10 @@ watch(
 )
 
 onMounted(() => {
+  window.addEventListener('storage', syncLinkSettings)
   fetchDevices()
 })
+onBeforeUnmount(() => window.removeEventListener('storage', syncLinkSettings))
 </script>
 
 <template>
@@ -133,7 +164,40 @@ onMounted(() => {
       </SettingsCardRow>
     </SettingsCard>
 
-    <p class="sessions-block__caption">{{ t('settings.security.activeSessions') }}</p>
+    <h2 class="security-panel__caption">{{ t('settings.security.externalLinks.title') }}</h2>
+    <SettingsCard class="security-panel__stack" :show-footer="warnOnExternalLinks">
+      <SettingsCardRow
+        :label="t('settings.security.externalLinks.enabled')"
+        :hint="t('settings.security.externalLinks.hint')"
+        label-for="warn-on-external-links"
+        control-size="auto"
+        last
+      >
+        <div class="form-check form-switch security-panel__switch">
+          <input
+            id="warn-on-external-links"
+            type="checkbox"
+            class="form-check-input"
+            role="switch"
+            :checked="warnOnExternalLinks"
+            :disabled="!externalLinkSettingsKey"
+            @change="changeLinkWarning"
+          />
+        </div>
+      </SettingsCardRow>
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-sm profile-card__save"
+          :disabled="!externalLinkSettingsKey"
+          @click="resetLinkPermissions"
+        >
+          {{ t('settings.security.externalLinks.reset') }}
+        </button>
+      </template>
+    </SettingsCard>
+
+    <h2 class="security-panel__caption">{{ t('settings.security.activeSessions') }}</h2>
     <SettingsCard>
       <LoadingContentArea :loading="loading" min-height="6rem">
         <div v-if="paginationTotal === 0" class="sessions__empty text-muted small py-3 px-2">
@@ -185,6 +249,14 @@ onMounted(() => {
   margin-bottom: 1rem;
 }
 
+.security-panel__switch {
+  flex-shrink: 0;
+
+  .form-check-input {
+    cursor: pointer;
+  }
+}
+
 .profile-card__save {
   display: inline-flex;
   align-items: center;
@@ -204,7 +276,7 @@ onMounted(() => {
   }
 }
 
-.sessions-block__caption {
+.security-panel__caption {
   margin: 0 0 0.375rem;
   font-size: 0.6875rem;
   font-weight: 600;
