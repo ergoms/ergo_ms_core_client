@@ -35,6 +35,7 @@
     createdEmailSent: '. Une notification e-mail de connexion a été envoyée',
     createdEmailFailed: '. La notification e-mail n’a pas été envoyée',
     createdPasswordGenerated: '. Le mot de passe a été généré automatiquement',
+    targetFailed: 'Impossible d’ouvrir le formulaire de création de compte.',
     createFailed: 'Échec de la création de l’utilisateur',
     settingsTitle: 'Paramètres utilisateur',
     settingsTitleNamed: 'Paramètres utilisateur : {username}',

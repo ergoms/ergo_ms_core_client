@@ -51,8 +51,14 @@ export function validateAdminProfileData(data) {
   return validateUserProfileData(data)
 }
 
-export async function createAdminUser(data) {
-  const response = await apiClient.post(endpoints.cms.adminUsers, data, true)
+export async function fetchAdminUserTarget(target) {
+  const response = await apiClient.get(endpoints.cms.adminUserTarget(target), {}, true)
+  return response.data
+}
+
+export async function createAdminUser(data, target = null) {
+  const url = target ? endpoints.cms.adminUserTarget(target) : endpoints.cms.adminUsers
+  const response = await apiClient.post(url, data, true)
   return response.data
 }
 

@@ -44,6 +44,7 @@ export const cmsEndpoints = {
         moduleCatalog: 'cms/adp/module-catalog/',
         assignRole: 'cms/adp/assign-role/',
         adminUsers: 'cms/adp/admin-users/',
+        adminUserTarget: ({ kind, publicId }) => `cms/adp/admin-users/for/${kind}/${publicId}/`,
         adminUserDetail: (userRef) => `cms/adp/admin-users/by-ref/${userRef}/`,
         adminUserAvatar: (userRef) => `cms/adp/admin-users/by-ref/${userRef}/avatar/`,
         adminUserResetPassword: (userRef) => `cms/adp/admin-users/by-ref/${userRef}/reset-password/`,

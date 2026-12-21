@@ -35,6 +35,7 @@
     createdEmailSent: '. A sign-in email notification was sent',
     createdEmailFailed: '. Email notification was not sent',
     createdPasswordGenerated: '. Password was generated automatically',
+    targetFailed: 'Could not open the account creation form.',
     createFailed: 'Failed to create user',
     settingsTitle: 'User settings',
     settingsTitleNamed: 'User settings: {username}',

@@ -35,6 +35,7 @@
     createdEmailSent: '. На email отправлено уведомление для входа',
     createdEmailFailed: '. Уведомление на email не отправлено',
     createdPasswordGenerated: '. Пароль сгенерирован автоматически',
+    targetFailed: 'Не удалось открыть форму создания аккаунта.',
     createFailed: 'Не удалось создать пользователя',
     settingsTitle: 'Настройки пользователя',
     settingsTitleNamed: 'Настройки пользователя: {username}',

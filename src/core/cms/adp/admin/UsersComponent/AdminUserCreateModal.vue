@@ -2,9 +2,12 @@
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { ref, computed, watch } from 'vue'
 import { useToast } from '@/js/utils/toast.js'
+import { extractApiError } from '@/js/utils/apiErrorMessage.js'
+import LoadingContentArea from '@/components/LoadingContentArea.vue'
+import { getRoles, getRoleGroupOptions } from '@/core/cms/adp/admin/js/adminAccessApi.js'
 import ModalCenter from '@/components/ModalCenter.vue'
 import UserProfileFields from '@/core/cms/adp/user/account/component/settings-panels/UserProfileFields.vue'
-import { createAdminUser } from '@/core/cms/adp/admin/js/adminUserService.js'
+import { createAdminUser, fetchAdminUserTarget } from '@/core/cms/adp/admin/js/adminUserService.js'
 import { tGlobal } from '@/i18n/index.js'
 import {
   USER_PROFILE_MAIN_FIELDS,
@@ -19,15 +22,19 @@ const { t } = useAppI18n()
 
 const props = defineProps({
   show: { type: Boolean, default: false },
+  target: { type: Object, default: null },
   roles: { type: Array, default: () => [] },
   roleGroups: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['update:show', 'created'])
+const emit = defineEmits(['update:show', 'created', 'target-unavailable'])
 
 const toast = useToast()
-const roleSelectOptions = computed(() => mapRoleSelectOptions(props.roles))
-const roleGroupSelectOptions = computed(() => mapRoleGroupSelectOptions(props.roleGroups))
+const loading = ref(false)
+const loadedRoles = ref([])
+const loadedGroups = ref([])
+const roleSelectOptions = computed(() => mapRoleSelectOptions(props.target ? loadedRoles.value : props.roles))
+const roleGroupSelectOptions = computed(() => mapRoleGroupSelectOptions(props.target ? loadedGroups.value : props.roleGroups))
 const PROFILE_FIELDS = USER_PROFILE_MAIN_FIELDS
 
 const saving = ref(false)
@@ -66,18 +73,41 @@ const resetState = () => {
   errors.value = {}
 }
 
-watch(
-  () => props.show,
-  (isOpen) => {
-    if (!isOpen) {
-      resetState()
-    }
-  },
-)
-
-const handleClose = () => {
+function handleClose() {
   emit('update:show', false)
 }
+
+function reportTargetError(error) {
+  const fallback = saving.value ? 'admin.users.createFailed' : 'admin.users.targetFailed'
+  toast.error(extractApiError(error, t(fallback)))
+  emit('target-unavailable')
+  handleClose()
+}
+
+watch(
+  [() => props.show, () => props.target?.kind, () => props.target?.publicId],
+  async ([open], _previous, onCleanup) => {
+    resetState()
+    loading.value = open && Boolean(props.target)
+    if (!loading.value) return
+
+    let stale = false
+    onCleanup(() => { stale = true })
+    try {
+      const [initial, roles, groups] = await Promise.all([
+        fetchAdminUserTarget(props.target), getRoles(), getRoleGroupOptions(),
+      ])
+      if (stale) return
+      formData.value = buildUserProfilePayload(initial, PROFILE_FIELDS)
+      loadedRoles.value = roles
+      loadedGroups.value = groups
+      loading.value = false
+    } catch (error) {
+      if (!stale) reportTargetError(error)
+    }
+  },
+  { immediate: true },
+)
 
 const validateForm = () => {
   const nextErrors = {}
@@ -111,7 +141,7 @@ const validateForm = () => {
 }
 
 const handleCreate = async () => {
-  if (!validateForm()) {
+  if (loading.value || saving.value || !validateForm()) {
     return
   }
 
@@ -136,7 +166,7 @@ const handleCreate = async () => {
       payload.role_group_ids = selectedGroupIds.value.map(Number)
     }
 
-    const createdUser = await createAdminUser(payload)
+    const createdUser = await createAdminUser(payload, props.target)
 
     let message = tGlobal('admin.users.created', { username: createdUser.username })
     if (createdUser.password_mode === 'system') {
@@ -153,10 +183,13 @@ const handleCreate = async () => {
     emit('created', createdUser)
     handleClose()
   } catch (error) {
-    logError('Ошибка создания пользователя:', error)
-    if (!applyProfileApiErrors(error, errors)) {
-      const message = error.response?.data?.error || tGlobal('admin.users.createFailed')
-      toast.error(message)
+    if (props.target && [403, 404, 409].includes(error.response?.status)) {
+      reportTargetError(error)
+      return
+    }
+    const fields = ['username', 'password', 'confirm_password', ...PROFILE_FIELDS]
+    if (!applyProfileApiErrors(error, errors) || !fields.some((key) => errors.value[key])) {
+      toast.error(extractApiError(error, t('admin.users.createFailed')))
     }
   } finally {
     saving.value = false
@@ -172,129 +205,134 @@ const handleCreate = async () => {
     :title="t('admin.users.newUser')"
     size="lg"
     scrollable
+    :close-on-esc="!saving"
+    :close-on-backdrop="!saving"
+    :show-close-button="!saving"
     @closemodal="handleClose"
   >
-    <p class="admin-user-create__hint">
-      {{ t('admin.users.createHint') }}
-    </p>
+    <LoadingContentArea :loading="loading" :reset-key="target?.publicId">
+      <p class="admin-user-create__hint">
+        {{ t('admin.users.createHint') }}
+      </p>
 
-    <h2 class="admin-user-create__section-title">{{ t('admin.users.credentials') }}</h2>
-    <div class="profile-card">
-      <div class="profile-card__row">
-        <label class="profile-card__label" for="admin-create-username">{{ t('admin.users.loginLabel') }}</label>
-        <div class="profile-card__control">
-          <input
-            id="admin-create-username"
-            v-model="username"
-            type="text"
-            class="form-control form-control-sm profile-card__input"
-            autocomplete="off"
-            placeholder="username"
-            :class="{ 'is-invalid': errors.username }"
-          />
-          <div v-if="errors.username" class="invalid-feedback d-block">{{ errors.username }}</div>
+      <h2 class="admin-user-create__section-title">{{ t('admin.users.credentials') }}</h2>
+      <div class="profile-card">
+        <div class="profile-card__row">
+          <label class="profile-card__label" for="admin-create-username">{{ t('admin.users.loginLabel') }}</label>
+          <div class="profile-card__control">
+            <input
+              id="admin-create-username"
+              v-model="username"
+              type="text"
+              class="form-control form-control-sm profile-card__input"
+              autocomplete="off"
+              placeholder="username"
+              :class="{ 'is-invalid': errors.username }"
+            />
+            <div v-if="errors.username" class="invalid-feedback d-block">{{ errors.username }}</div>
+          </div>
         </div>
-      </div>
 
-      <div class="profile-card__row">
-        <label class="profile-card__label" for="admin-create-password">{{ t('admin.users.password') }}</label>
-        <div class="profile-card__control">
-          <input
-            id="admin-create-password"
-            v-model="password"
-            type="password"
-            class="form-control form-control-sm profile-card__input"
-            autocomplete="new-password"
-            :placeholder="t('admin.users.passwordPlaceholder')"
-            :class="{ 'is-invalid': errors.password }"
-          />
-          <div v-if="errors.password" class="invalid-feedback d-block">{{ errors.password }}</div>
+        <div class="profile-card__row">
+          <label class="profile-card__label" for="admin-create-password">{{ t('admin.users.password') }}</label>
+          <div class="profile-card__control">
+            <input
+              id="admin-create-password"
+              v-model="password"
+              type="password"
+              class="form-control form-control-sm profile-card__input"
+              autocomplete="new-password"
+              :placeholder="t('admin.users.passwordPlaceholder')"
+              :class="{ 'is-invalid': errors.password }"
+            />
+            <div v-if="errors.password" class="invalid-feedback d-block">{{ errors.password }}</div>
+          </div>
         </div>
-      </div>
 
-      <div class="profile-card__row profile-card__row--last">
-        <label class="profile-card__label" for="admin-create-password-confirm">{{ t('admin.users.confirmPassword') }}</label>
-        <div class="profile-card__control">
-          <input
-            id="admin-create-password-confirm"
-            v-model="confirmPassword"
-            type="password"
-            class="form-control form-control-sm profile-card__input"
-            autocomplete="new-password"
-            :placeholder="t('admin.users.confirmPasswordPlaceholder')"
-            :class="{ 'is-invalid': errors.confirm_password }"
-          />
-          <div v-if="errors.confirm_password" class="invalid-feedback d-block">
-            {{ errors.confirm_password }}
+        <div class="profile-card__row profile-card__row--last">
+          <label class="profile-card__label" for="admin-create-password-confirm">{{ t('admin.users.confirmPassword') }}</label>
+          <div class="profile-card__control">
+            <input
+              id="admin-create-password-confirm"
+              v-model="confirmPassword"
+              type="password"
+              class="form-control form-control-sm profile-card__input"
+              autocomplete="new-password"
+              :placeholder="t('admin.users.confirmPasswordPlaceholder')"
+              :class="{ 'is-invalid': errors.confirm_password }"
+            />
+            <div v-if="errors.confirm_password" class="invalid-feedback d-block">
+              {{ errors.confirm_password }}
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <h2 class="admin-user-create__section-title">{{ t('admin.users.profile') }}</h2>
-    <div class="profile-card">
-      <UserProfileFields
-        :fields="PROFILE_FIELDS"
-        v-model:form-data="formData"
-        :errors="errors"
-        id-prefix="admin-create"
-      />
-    </div>
+      <h2 class="admin-user-create__section-title">{{ t('admin.users.profile') }}</h2>
+      <div class="profile-card">
+        <UserProfileFields
+          :fields="PROFILE_FIELDS"
+          v-model:form-data="formData"
+          :errors="errors"
+          id-prefix="admin-create"
+        />
+      </div>
 
-    <div v-if="canSendNotification" class="form-check admin-user-create__notify">
-      <input
-        id="admin-create-send-notification"
-        v-model="sendPasswordNotification"
-        class="form-check-input"
-        type="checkbox"
-      />
-      <label class="form-check-label" for="admin-create-send-notification">
-        {{ t('admin.users.sendEmailNotify') }}
-      </label>
-    </div>
+      <div v-if="canSendNotification" class="form-check admin-user-create__notify">
+        <input
+          id="admin-create-send-notification"
+          v-model="sendPasswordNotification"
+          class="form-check-input"
+          type="checkbox"
+        />
+        <label class="form-check-label" for="admin-create-send-notification">
+          {{ t('admin.users.sendEmailNotify') }}
+        </label>
+      </div>
 
-    <h2 class="admin-user-create__section-title">{{ t('admin.users.roleAndGroups') }}</h2>
-    <div class="profile-card">
-      <div class="profile-card__row">
-        <label class="profile-card__label" for="admin-create-role">{{ t('admin.users.role') }}</label>
-        <div class="profile-card__control">
-          <SelectBox
-            id="admin-create-role"
-            v-model="selectedRoleId"
-            :options="roleSelectOptions"
-            value-key="id"
-            label-key="name"
-            :all-label="t('admin.users.roleUserDefault')"
-            cast-to-number />
-          <small class="text-muted">{{ t('admin.users.roleEmptyHint') }}</small>
+      <h2 class="admin-user-create__section-title">{{ t('admin.users.roleAndGroups') }}</h2>
+      <div class="profile-card">
+        <div class="profile-card__row">
+          <label class="profile-card__label" for="admin-create-role">{{ t('admin.users.role') }}</label>
+          <div class="profile-card__control">
+            <SelectBox
+              id="admin-create-role"
+              v-model="selectedRoleId"
+              :options="roleSelectOptions"
+              value-key="id"
+              label-key="name"
+              :all-label="t('admin.users.roleUserDefault')"
+              cast-to-number />
+            <small class="text-muted">{{ t('admin.users.roleEmptyHint') }}</small>
+          </div>
+        </div>
+
+        <div class="profile-card__row profile-card__row--last">
+          <label class="profile-card__label" for="admin-create-groups">{{ t('admin.users.groups') }}</label>
+          <div class="profile-card__control">
+            <SelectBox
+              id="admin-create-groups"
+              v-model="selectedGroupIds"
+              :options="roleGroupSelectOptions"
+              value-key="id"
+              label-key="name"
+              :include-all-option="false"
+              multiple
+              show-checkboxes-when-multiple
+              multiple-label-format="count"
+              cast-to-number
+              :disabled="!selectedRoleId" />
+            <small class="text-muted">{{ t('admin.users.groupsHint') }}</small>
+          </div>
         </div>
       </div>
 
-      <div class="profile-card__row profile-card__row--last">
-        <label class="profile-card__label" for="admin-create-groups">{{ t('admin.users.groups') }}</label>
-        <div class="profile-card__control">
-          <SelectBox
-            id="admin-create-groups"
-            v-model="selectedGroupIds"
-            :options="roleGroupSelectOptions"
-            value-key="id"
-            label-key="name"
-            :include-all-option="false"
-            multiple
-            show-checkboxes-when-multiple
-            multiple-label-format="count"
-            cast-to-number
-            :disabled="!selectedRoleId" />
-          <small class="text-muted">{{ t('admin.users.groupsHint') }}</small>
-        </div>
-      </div>
-    </div>
-
+    </LoadingContentArea>
     <template #footer>
       <button type="button" class="ui-btn ui-btn--secondary" :disabled="saving" @click="handleClose">
         {{ t('admin.menu.cancel') }}
       </button>
-      <button type="button" class="ui-btn ui-btn--primary" :disabled="saving" @click="handleCreate">
+      <button type="button" class="ui-btn ui-btn--primary" :disabled="saving || loading" @click="handleCreate">
         <span v-if="saving">{{ t('admin.users.creating') }}</span>
         <span v-else>{{ t('admin.users.createAction') }}</span>
       </button>
