@@ -1,10 +1,10 @@
 <template>
-  <div class="default-avatar" :class="{ 'default-avatar--clickable': clickable }" :style="avatarStyle" :title="resolvedTitle">
-    <span v-if="initials" class="default-avatar__initials" :style="initialsStyle">
+  <span class="default-avatar" :class="{ 'default-avatar--clickable': clickable }" :data-tone="tone" v-csp-style="avatarStyle" :title="resolvedTitle">
+    <span v-if="initials" class="default-avatar__initials">
       {{ initials }}
     </span>
     <User v-else :size="iconSize" />
-  </div>
+  </span>
 </template>
 
 <script setup>
@@ -15,15 +15,7 @@ import { avatarColorIndex, formatAvatarInitials } from '@/js/userAvatar'
 
 const { t } = useAppI18n()
 
-const GRADIENTS = [
-  'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
-  'linear-gradient(135deg, #2bc0b4 0%, #84e8b3 100%)',
-  'linear-gradient(135deg, #f4834f 0%, #f6b99d 100%)',
-  'linear-gradient(135deg, #9b59b6 0%, #e78fce 100%)',
-  'linear-gradient(135deg, #5c6bc0 0%, #7c83fd 100%)',
-  'linear-gradient(135deg, #e74c3c 0%, #f6a09e 100%)',
-  'linear-gradient(135deg, #f1c40f 0%, #fae37b 100%)',
-]
+const tones = ['blue', 'purple', 'teal', 'orange', 'pink']
 
 const props = defineProps({
   size: {
@@ -62,18 +54,14 @@ const initials = computed(() =>
   }),
 )
 
-const gradientIndex = computed(() =>
-  avatarColorIndex(props.colorKey, GRADIENTS.length),
+const tone = computed(() =>
+  tones[avatarColorIndex(props.colorKey || initials.value, tones.length)],
 )
 
 const avatarStyle = computed(() => ({
   width: `${props.size}px`,
   height: `${props.size}px`,
-  background: GRADIENTS[gradientIndex.value],
-}))
-
-const initialsStyle = computed(() => ({
-  fontSize: `${Math.round(props.size * 0.38)}px`,
+  fontSize: `${Math.round(props.size * 0.4)}px`,
 }))
 
 const iconSize = computed(() => Math.round(props.size * 0.5))
@@ -81,42 +69,42 @@ const iconSize = computed(() => Math.round(props.size * 0.5))
 
 <style scoped lang="scss">
 .default-avatar {
-  display: flex;
+  --avatar-tone: var(--bs-blue);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  color: #fff;
+  background-color: color-mix(in srgb, var(--avatar-tone) 15%, var(--ui-surface));
+  color: color-mix(in srgb, var(--avatar-tone) 42%, var(--ui-text));
   user-select: none;
   box-sizing: border-box;
   flex-shrink: 0;
+
+  &[data-tone='purple'] { --avatar-tone: var(--bs-purple); }
+  &[data-tone='teal'] { --avatar-tone: var(--bs-teal); }
+  &[data-tone='orange'] { --avatar-tone: var(--bs-orange); }
+  &[data-tone='pink'] { --avatar-tone: var(--bs-pink); }
+
+  html[data-ergo-contrast='more'] & {
+    background-color: var(--ui-surface);
+    color: var(--ui-text);
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
 
   .user-avatar & {
     width: 100% !important;
     height: 100% !important;
   }
 
-  // Анимируем только hover. Фон/размер/инициалы меняются мгновенно, чтобы
-  // смена данных пользователя не выглядела как повторная «подгрузка» аватарки.
   &--clickable {
     cursor: pointer;
-    transition:
-      transform 0.2s ease,
-      filter 0.2s ease,
-      box-shadow 0.2s ease;
-
-    &:hover {
-      transform: scale(1.05);
-      filter: brightness(1.1);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-    }
   }
 
   &__initials {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-family-base);
     font-weight: 600;
     line-height: 1;
     letter-spacing: 0.02em;
-    color: #fff;
   }
 }
 </style>

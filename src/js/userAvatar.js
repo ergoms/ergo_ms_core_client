@@ -143,11 +143,11 @@ export function resolveAvatarNameParts({ firstName, lastName, fullName } = {}) {
   }
 }
 
-/** Инициалы «фамилия + имя» (два символа) либо null. */
+/** На аватаре имя идёт первым, даже если в подписи сначала фамилия. */
 export function formatAvatarInitials({ firstName, lastName, fullName } = {}) {
   const { firstName: fn, lastName: ln } = resolveAvatarNameParts({ firstName, lastName, fullName })
   if (!fn || !ln) return null
-  return (ln[0] + fn[0]).toUpperCase()
+  return (Array.from(fn)[0] + Array.from(ln)[0]).toUpperCase()
 }
 
 /**

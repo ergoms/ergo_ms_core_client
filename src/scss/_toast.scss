@@ -8,6 +8,10 @@
   box-sizing: border-box;
 }
 
+.ergo-toast-container:not(:has([data-sonner-toast])) {
+  pointer-events: none;
+}
+
 html[data-ergo-motion='reduce'] [data-sonner-toast] {
   animation: none !important;
   transition: none !important;

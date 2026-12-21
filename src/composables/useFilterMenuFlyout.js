@@ -405,6 +405,11 @@ export function useFilterMenuFlyout(options = {}) {
   }
 
   function onRowEnter(fieldKey, rowEl, event) {
+    // При касании браузер посылает mouseenter до click. Появившееся поверх
+    // строки подменю тогда получает тот же клик и сразу выбирает значение.
+    if (event?.sourceCapabilities?.firesTouchEvents || window.matchMedia('(hover: none)').matches) return
+    const rect = rowEl.getBoundingClientRect()
+    if (Math.max(rect.left, window.innerWidth - rect.right) < flyoutMinWidth + flyoutGap + VIEWPORT_PADDING) return
     hoveredRow = { key: fieldKey, el: rowEl }
     if (pinnedFlyoutKey.value && pinnedFlyoutKey.value !== fieldKey) return
     if (activeFlyoutKey.value && activeFlyoutKey.value !== fieldKey && holdFlyoutForAim(pointerPoint(event))) {

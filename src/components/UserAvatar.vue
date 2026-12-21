@@ -1,5 +1,5 @@
 <template>
-  <div class="user-avatar-wrap" :style="avatarStyle">
+  <div class="user-avatar-wrap" v-csp-style="avatarStyle">
     <div class="user-avatar" :class="{ 'user-avatar--clickable': clickable }" :title="resolvedTitle">
       <ContentImage v-if="showPhoto" :src="readyPhotoSrc" :alt="resolvedTitle" class="user-avatar-image" loading="eager" decoding="async" @error="onImageError"/>
       <div v-else-if="isAvatarPending" class="user-avatar-placeholder" aria-hidden="true" />
@@ -65,6 +65,8 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  // Поля профиля из списка уже полны, даже когда отсутствует имя или фото.
+  publicInfoComplete: { type: Boolean, default: false },
   /** @deprecated Используйте userRef (public_id); prop оставлен как alias. */
   presenceUserId: {
     type: [Number, String, null],
@@ -209,7 +211,7 @@ async function refreshAvatarSrc() {
 watch(displayAvatarUrl, refreshAvatarSrc, { immediate: true })
 
 const needsPublicInfoLoad = computed(() => {
-  if (isCurrentUser.value) return false
+  if (props.publicInfoComplete || isCurrentUser.value) return false
   if (!props.userRef) return false
   // Только реальные props first/last с API — не локальный разбор full_name.
   const hasExplicitAvatar = props.avatarUrl !== undefined || props.customAvatarUrl !== undefined
@@ -245,7 +247,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => [props.avatarUrl, props.customAvatarUrl, props.userRef, props.firstName, props.lastName],
+  () => [props.avatarUrl, props.customAvatarUrl, props.userRef, props.firstName, props.lastName, props.publicInfoComplete],
   loadUserInfo
 )
 
