@@ -326,6 +326,20 @@ export function useFilterMenuFlyout(options = {}) {
       )
     }
 
+    // На узком экране оставляем доступ к остальным полям и кнопке сброса.
+    if (pinnedFlyoutKey.value && !fitsRight && left + width > rowRect.left) {
+      const panel = mainPanelEl.value?.getBoundingClientRect()
+      if (panel) {
+        const below = panel.bottom + flyoutGap
+        const above = panel.top - flyoutGap - panelHeight
+        const fitsBelow = below + panelHeight <= window.innerHeight - VIEWPORT_PADDING
+        if (fitsBelow || above >= VIEWPORT_PADDING) {
+          top = fitsBelow ? below : above
+          left = Math.min(panel.left, window.innerWidth - VIEWPORT_PADDING - width)
+        }
+      }
+    }
+
     flyoutPanelStyle.value = {
       top: `${top}px`,
       left: `${left}px`,
