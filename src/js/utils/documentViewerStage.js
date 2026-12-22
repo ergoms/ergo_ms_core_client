@@ -47,12 +47,17 @@ function pdfRowBounds(stage, canvases, row, cols) {
   return { top, length: Math.max(0, end - top) }
 }
 
+export function pdfHorizontalOffset(stage) {
+  const width = stage.scrollWidth - stage.clientWidth
+  return width > 0 ? Math.min(1, Math.max(0, stage.scrollLeft / width)) : 0
+}
+
 export function readPdfScrollPosition(stage, page, perView) {
   const canvases = viewerCanvases(stage)
   if (!canvases[page - 1]) return null
   const { top, length } = pdfRowBounds(stage, canvases, page - 1, layoutColumns(perView))
   const offset = length ? Math.min(1, Math.max(0, (stage.scrollTop - top) / length)) : 0
-  return { page, offset }
+  return { page, offset, horizontal: pdfHorizontalOffset(stage) }
 }
 
 export function pdfScrollTop(stage, { page, offset }, perView) {

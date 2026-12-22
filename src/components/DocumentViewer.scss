@@ -1,0 +1,198 @@
+@use '@/scss/ui/mixins' as *;
+
+.document-viewer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 18rem;
+  height: 100%;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius, 0.625rem);
+  overflow: hidden;
+}
+
+.document-viewer--compact {
+  min-height: 14rem;
+
+  .document-viewer__toolbar {
+    gap: 0.4rem 0.5rem;
+    padding-inline: 0.5rem;
+  }
+
+  .document-viewer__page {
+    min-width: 4.25rem;
+  }
+
+  .document-viewer__zoom-label {
+    min-width: 2.5rem;
+  }
+
+  .document-viewer__find :deep(.search-input) {
+    --search-input-font-size: 0.875rem;
+  }
+}
+
+.document-viewer__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface-2, var(--ui-surface));
+
+  :deep(.hover-tooltip) {
+    display: contents;
+  }
+}
+
+.document-viewer__nav,
+.document-viewer__zoom,
+.document-viewer__layout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.document-viewer__find {
+  flex: 1 1 14rem;
+  min-width: min(100%, 14rem);
+  max-width: 24rem;
+  margin-left: auto;
+}
+
+.document-viewer__page,
+.document-viewer__zoom-label {
+  min-width: 7rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--ui-text-muted);
+}
+
+.document-viewer__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm, 0.375rem);
+  background: transparent;
+  color: var(--ui-text);
+  @include ui-a11y-focus;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
+  }
+
+  &:disabled {
+    opacity: 0.4;
+  }
+
+  &--active {
+    background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface));
+    border-color: var(--ui-border);
+  }
+}
+
+.document-viewer__stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: color-mix(in srgb, var(--ui-text) 4%, var(--ui-surface));
+}
+
+.document-viewer__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 12rem;
+  padding: 1.25rem;
+  text-align: center;
+  color: var(--ui-text-muted);
+}
+
+.document-viewer__state--error {
+  color: var(--ui-danger);
+}
+
+.document-viewer__pdf {
+  display: grid;
+  justify-content: safe center;
+  justify-items: center;
+  align-content: start;
+  gap: 0.75rem;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding: 0.75rem;
+}
+
+.document-viewer__pdf--cols-1 {
+  grid-template-columns: max-content;
+}
+
+.document-viewer__pdf--cols-2 {
+  grid-template-columns: repeat(2, max-content);
+}
+
+.document-viewer__pdf--cols-4 {
+  grid-template-columns: repeat(4, max-content);
+}
+
+.document-viewer__sheet {
+  position: relative;
+  // Пока pdf.js обновляет текстовый слой, его прежняя высота не должна менять прокрутку.
+  overflow: clip;
+  background: #fff;
+  box-shadow: var(--ui-shadow-sm, none);
+}
+
+.document-viewer__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  // Размер — собственный размер листа и зум. max-width сжал бы страницу и размазал текст.
+  max-width: none;
+  background: #fff;
+}
+
+.document-viewer__docx {
+  width: 100%;
+  padding: 0.75rem;
+  // Лист как бумага: белый фон и тёмный текст даже в тёмной теме.
+  color: #111;
+
+  :deep(.docx-wrapper) {
+    display: grid;
+    justify-content: center;
+    justify-items: stretch;
+    align-items: stretch;
+    align-content: start;
+    // Библиотека вешает на лист margin-bottom: 30px — без перехвата ряды шире колонок.
+    row-gap: 1.5rem;
+    column-gap: 1.5rem;
+    background: transparent;
+    padding: 0;
+    width: var(--docx-wrapper-width, var(--docx-page-width, auto));
+    margin-inline: auto;
+    transform: scale(var(--docx-fit-scale, 1));
+    transform-origin: top center;
+    margin-bottom: calc(var(--docx-wrapper-height, 0px) * (var(--docx-fit-scale, 1) - 1));
+    grid-template-columns: repeat(var(--docx-cols, 1), var(--docx-page-width, max-content));
+  }
+
+  :deep(.docx-wrapper > section.docx) {
+    background: #fff;
+    color: #111;
+    box-shadow: var(--ui-shadow-sm, none);
+    margin: 0;
+    // Высота как у самого высокого листа, без обрезки полей overflow: hidden.
+    min-height: var(--docx-page-height, auto);
+    overflow: visible;
+  }
+}

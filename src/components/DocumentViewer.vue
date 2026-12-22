@@ -113,7 +113,7 @@ import { countDocxPages, DOCX_PAGES_FIT_WIDTH, fitDocxToStage, renderDocxDocumen
 import { applyDocumentSearch, collectSearchRanges, createDocumentSearchHighlights, scrollSearchRange } from '@/js/utils/documentViewerSearch.js'
 import { readWorkbookSheets } from '@/js/utils/documentViewerXlsx.js'
 import {
-  bindViewerStage, handlePdfStageWheel, pdfPageFromScroll, pdfScrollTop,
+  bindViewerStage, handlePdfStageWheel, pdfHorizontalOffset, pdfPageFromScroll, pdfScrollTop,
   readPdfScrollPosition, revealPdfPage, unbindViewerStage, viewerCanvases,
 } from '@/js/utils/documentViewerStage.js'
 
@@ -141,11 +141,13 @@ const props = defineProps({
   },
   trackPdfScroll: { type: Boolean, default: false },
   instantPdfNavigation: { type: Boolean, default: false },
+  pdfFitLimit: { type: Number, default: 1 },
   highlight: { type: String, default: '' },
   additionalHighlights: { type: Array, default: () => [] },
   initialPage: { type: Number, default: 0 },
 })
 const emit = defineEmits(['pdf-scroll'])
+const manualZoom = defineModel('pdfZoom', { type: Number, default: null })
 
 const { t } = useAppI18n()
 const loading = ref(false)
@@ -153,7 +155,8 @@ const errorText = ref('')
 const kind = ref(DOCUMENT_PREVIEW_KIND.UNSUPPORTED)
 const page = ref(1)
 const pageCount = ref(1)
-const zoom = ref(1)
+const pdfFitZoom = ref(1)
+const zoom = computed(() => manualZoom.value ?? Math.min(pdfFitZoom.value, props.pdfFitLimit))
 const orientation = ref('portrait')
 const pagesPerView = ref(1)
 const canvasStyles = ref([])
@@ -176,9 +179,10 @@ let resizeTimer = 0
 let searchTimer = 0
 let stageObserver = null
 let pdfPageCss = null
-let zoomTouched = false
-let applyingFit = false
-let mirroredScrollTop = null
+let applyingFit = null
+let lastScrollTop = null
+let lastScrollLeft = null
+let pdfScrollAnchor = null
 
 const pdfScrollReady = computed(() => (
   kind.value === DOCUMENT_PREVIEW_KIND.PDF && !loading.value && !errorText.value && Boolean(canvasStyles.value.length)
@@ -218,56 +222,72 @@ function scrollToPdfPosition(position) {
   const stage = stageRef.value
   if (!pdfScrollReady.value || !stage) return
   const top = pdfScrollTop(stage, position, pagesPerView.value)
-  if (top == null || Math.abs(stage.scrollTop - top) < 1) return
-  stage.scrollTo({ top, behavior: 'instant' })
-  mirroredScrollTop = stage.scrollTop
+  if (top == null) return
+  // При уменьшении масштаба конец короткого PDF может ограничить прокрутку.
+  // Сохраняем запрошенную страницу, чтобы вернуться к ней при увеличении.
+  pdfScrollAnchor = position
+  const left = position.horizontal * (stage.scrollWidth - stage.clientWidth)
+  if (Math.abs(stage.scrollTop - top) >= 1 || Math.abs(stage.scrollLeft - left) >= 1) {
+    stage.scrollTo({ top, left, behavior: 'instant' })
+  }
+  if (lastScrollTop !== stage.scrollTop) {
+    page.value = pdfPageFromScroll(stage, pageCount.value, pagesPerView.value)
+  }
+  lastScrollTop = stage.scrollTop
+  lastScrollLeft = stage.scrollLeft
 }
 
-defineExpose({ pdfScrollReady, getPdfScrollPosition, scrollToPdfPosition })
+defineExpose({ pdfFitZoom, pdfScrollReady, getPdfScrollPosition, scrollToPdfPosition })
 
 function onStageScroll() {
-  if (kind.value !== DOCUMENT_PREVIEW_KIND.PDF || !stageRef.value) {
-    return
+  const stage = stageRef.value
+  if (kind.value !== DOCUMENT_PREVIEW_KIND.PDF || !stage) return
+  const horizontal = lastScrollLeft !== stage.scrollLeft
+  // На дробной высоте панели Chrome округляет нижнюю границу при движении вбок.
+  const bottom = stage.scrollHeight - stage.clientHeight
+  const atBottom = horizontal && lastScrollTop >= bottom - 1 && stage.scrollTop >= bottom - 1
+  const vertical = !atBottom && lastScrollTop !== stage.scrollTop
+  if (!vertical && !horizontal) return
+  lastScrollTop = stage.scrollTop
+  lastScrollLeft = stage.scrollLeft
+  if (vertical) page.value = pdfPageFromScroll(stage, pageCount.value, pagesPerView.value)
+  if (!props.trackPdfScroll || !pdfScrollReady.value) return
+
+  // Сдвиг вбок на последней странице короткого PDF не должен перелистывать длинный.
+  if (!vertical && pdfScrollAnchor) {
+    pdfScrollAnchor = { ...pdfScrollAnchor, horizontal: pdfHorizontalOffset(stage) }
+  } else {
+    const position = readPdfScrollPosition(stage, page.value, pagesPerView.value)
+    if (!position) return
+    if (!horizontal && pdfScrollAnchor) position.horizontal = pdfScrollAnchor.horizontal
+    pdfScrollAnchor = position
   }
-  const rowStart = pdfPageFromScroll(stageRef.value, pageCount.value, pagesPerView.value)
-  if (rowStart !== page.value) {
-    page.value = rowStart
-  }
-  // Отражённая прокрутка обновляет номер страницы, но не двигает первый документ обратно.
-  const mirrored = mirroredScrollTop === stageRef.value.scrollTop
-  mirroredScrollTop = null
-  if (props.trackPdfScroll && pdfScrollReady.value && !mirrored) {
-    const position = readPdfScrollPosition(stageRef.value, rowStart, pagesPerView.value)
-    if (position) emit('pdf-scroll', position)
-  }
+  emit('pdf-scroll', pdfScrollAnchor)
 }
 
 function syncPdfFit(sizes, quiet = false) {
   if (sizes) {
     pdfPageCss = pdfPageCssSize(sizes, PDF_CSS_UNITS)
   }
-  if (zoomTouched) {
+  if (manualZoom.value != null) {
     return
   }
   const next = fitPdfPageZoom(stageRef.value, pdfPageCss, pdfCols.value, { min: ZOOM_MIN, max: 1 })
-  if (next == null || Math.abs(next - zoom.value) < 0.01) {
+  if (next == null || next === pdfFitZoom.value) {
     return
   }
+  pdfFitZoom.value = next
   if (quiet) {
-    applyingFit = true
-    zoom.value = next
+    applyingFit = zoom.value
     nextTick(() => {
-      applyingFit = false
+      applyingFit = null
     })
-    return
   }
-  zoom.value = next
 }
 
 function changeZoom(delta) {
-  zoomTouched = true
   const stepped = Math.round((zoom.value + delta) / ZOOM_STEP) * ZOOM_STEP
-  zoom.value = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(stepped * 100) / 100))
+  manualZoom.value = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(stepped * 100) / 100))
 }
 
 function setPagesOverflow() {
@@ -338,13 +358,14 @@ async function downloadFile() {
 function resetView() {
   initialPagePending = props.initialPage > 0
   renderToken += 1
-  mirroredScrollTop = null
+  lastScrollTop = null
+  lastScrollLeft = null
+  pdfScrollAnchor = null
   pdfRenderer?.clear()
   pdfDoc = null
   page.value = 1
   pageCount.value = 1
-  zoom.value = 1
-  zoomTouched = false
+  pdfFitZoom.value = 1
   pdfPageCss = null
   errorText.value = ''
   kind.value = detectDocumentPreviewKind(props.filename)
@@ -416,7 +437,6 @@ async function renderPdfStrip() {
   if (!stage || token !== renderToken) {
     return
   }
-  const scrollRatio = stage.scrollHeight > 1 ? stage.scrollTop / stage.scrollHeight : 0
   const loaded = []
   const sizes = []
   for (let number = 1; number <= total; number += 1) {
@@ -435,6 +455,8 @@ async function renderPdfStrip() {
   if (!stageRef.value || token !== renderToken) {
     return
   }
+  const position = props.trackPdfScroll ? pdfScrollAnchor ?? getPdfScrollPosition() : null
+  const scrollRatio = stage.scrollHeight > 1 ? stage.scrollTop / stage.scrollHeight : 0
   syncPdfFit(sizes, true)
   const scale = zoom.value * PDF_CSS_UNITS
   pdfRenderer.cancelRenders({ scale, rotation })
@@ -446,7 +468,9 @@ async function renderPdfStrip() {
   if (!stageRef.value || token !== renderToken) {
     return
   }
-  if (scrollRatio > 0) {
+  if (position) {
+    scrollToPdfPosition(position)
+  } else if (scrollRatio > 0) {
     stageRef.value.scrollTop = scrollRatio * stageRef.value.scrollHeight
   }
   const target = sourcePage()
@@ -487,7 +511,7 @@ async function renderPdfStrip() {
     }
   }
   if (token === renderToken) {
-    runSearch(searchIndex.value, first < 0 || searchQuery.value !== props.highlight)
+    runSearch(searchIndex.value, !position && (first < 0 || searchQuery.value !== props.highlight))
   }
 }
 
@@ -563,6 +587,8 @@ async function loadDocument() {
 }
 
 watch([() => props.src, () => props.filename], () => {
+  // При первом открытии другой просмотрщик уже мог задать общий масштаб.
+  if (loadToken) manualZoom.value = null
   searchQuery.value = props.highlight || ''
   loadDocument()
 }, { immediate: true })
@@ -578,7 +604,7 @@ watch(searchQuery, () => {
   searchTimer = window.setTimeout(() => runSearch(0), 200)
 })
 watch([zoom, orientation, pagesPerView], () => {
-  if (loading.value || applyingFit) {
+  if (loading.value || applyingFit === zoom.value) {
     return
   }
   if (kind.value === DOCUMENT_PREVIEW_KIND.PDF && pdfDoc) {
@@ -608,201 +634,4 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped lang="scss">
-@use '@/scss/ui/mixins' as *;
-
-.document-viewer {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 18rem;
-  height: 100%;
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius, 0.625rem);
-  overflow: hidden;
-}
-
-.document-viewer--compact {
-  min-height: 14rem;
-
-  .document-viewer__toolbar {
-    gap: 0.4rem 0.5rem;
-    padding-inline: 0.5rem;
-  }
-
-  .document-viewer__page {
-    min-width: 4.25rem;
-  }
-
-  .document-viewer__zoom-label {
-    min-width: 2.5rem;
-  }
-
-  .document-viewer__find :deep(.search-input) {
-    --search-input-font-size: 0.875rem;
-  }
-}
-
-.document-viewer__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-  padding: 0.45rem 0.65rem;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface-2, var(--ui-surface));
-
-  :deep(.hover-tooltip) {
-    display: contents;
-  }
-}
-
-.document-viewer__nav,
-.document-viewer__zoom,
-.document-viewer__layout {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.document-viewer__find {
-  flex: 1 1 14rem;
-  min-width: min(100%, 14rem);
-  max-width: 24rem;
-  margin-left: auto;
-}
-
-.document-viewer__page,
-.document-viewer__zoom-label {
-  min-width: 7rem;
-  text-align: center;
-  font-size: 0.8125rem;
-  color: var(--ui-text-muted);
-}
-
-.document-viewer__icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-sm, 0.375rem);
-  background: transparent;
-  color: var(--ui-text);
-  @include ui-a11y-focus;
-
-  &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
-  }
-
-  &:disabled {
-    opacity: 0.4;
-  }
-
-  &--active {
-    background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface));
-    border-color: var(--ui-border);
-  }
-}
-
-.document-viewer__stage {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  background: color-mix(in srgb, var(--ui-text) 4%, var(--ui-surface));
-}
-
-.document-viewer__state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 12rem;
-  padding: 1.25rem;
-  text-align: center;
-  color: var(--ui-text-muted);
-}
-
-.document-viewer__state--error {
-  color: var(--ui-danger);
-}
-
-.document-viewer__pdf {
-  display: grid;
-  justify-content: safe center;
-  justify-items: center;
-  align-content: start;
-  gap: 0.75rem;
-  width: max-content;
-  min-width: 100%;
-  box-sizing: border-box;
-  padding: 0.75rem;
-}
-
-.document-viewer__pdf--cols-1 {
-  grid-template-columns: max-content;
-}
-
-.document-viewer__pdf--cols-2 {
-  grid-template-columns: repeat(2, max-content);
-}
-
-.document-viewer__pdf--cols-4 {
-  grid-template-columns: repeat(4, max-content);
-}
-
-.document-viewer__sheet {
-  position: relative;
-  background: #fff;
-  box-shadow: var(--ui-shadow-sm, none);
-}
-
-.document-viewer__canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  // Размер — собственный размер листа и зум. max-width сжал бы страницу и размазал текст.
-  max-width: none;
-  background: #fff;
-}
-
-.document-viewer__docx {
-  width: 100%;
-  padding: 0.75rem;
-  // Лист как бумага: белый фон и тёмный текст даже в тёмной теме.
-  color: #111;
-
-  :deep(.docx-wrapper) {
-    display: grid;
-    justify-content: center;
-    justify-items: stretch;
-    align-items: stretch;
-    align-content: start;
-    // Библиотека вешает на лист margin-bottom: 30px — без перехвата ряды шире колонок.
-    row-gap: 1.5rem;
-    column-gap: 1.5rem;
-    background: transparent;
-    padding: 0;
-    width: var(--docx-wrapper-width, var(--docx-page-width, auto));
-    margin-inline: auto;
-    transform: scale(var(--docx-fit-scale, 1));
-    transform-origin: top center;
-    margin-bottom: calc(var(--docx-wrapper-height, 0px) * (var(--docx-fit-scale, 1) - 1));
-    grid-template-columns: repeat(var(--docx-cols, 1), var(--docx-page-width, max-content));
-  }
-
-  :deep(.docx-wrapper > section.docx) {
-    background: #fff;
-    color: #111;
-    box-shadow: var(--ui-shadow-sm, none);
-    margin: 0;
-    // Высота как у самого высокого листа, без обрезки полей overflow: hidden.
-    min-height: var(--docx-page-height, auto);
-    overflow: visible;
-  }
-}
-</style>
+<style scoped lang="scss" src="./DocumentViewer.scss"></style>
