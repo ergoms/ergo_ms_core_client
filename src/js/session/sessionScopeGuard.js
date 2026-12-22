@@ -152,6 +152,8 @@ export async function runSessionScopeGuard(to, from, next, options = {}) {
       return next(redirectPath)
     }
     const dashboardRoute = getModuleDashboard(from.path || to.path, defaultHomeRoute)
+    // Без отдельной страницы приветствия welcome и домашняя страница совпадают.
+    if (dashboardRoute === to.name) return next()
     return next({ name: dashboardRoute })
   }
 
