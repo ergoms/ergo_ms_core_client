@@ -2,7 +2,11 @@ import { fileURLToPath, pathToFileURL, URL } from 'node:url'
 import path from 'path'
 import fs from 'fs'
 import crypto from 'node:crypto'
-import { createRequire, isBuiltin } from 'node:module'
+import { createRequire } from 'node:module'
+import {
+  chartRendererGroup, npmModules, npmRoot, requireFromNpm, resolveFromNpmRootPlugin,
+  warnLucideVueNextImportPlugin,
+} from './scripts/lib/viteWorkspace.js'
 import { loadProjectEnv, mergeModuleEnv } from './scripts/lib/module-env.js'
 import {
   loadClientModularityConfig,
@@ -15,11 +19,6 @@ const { applyNginxClientEnv, nginxEnabled } = require('../deployment/nginx/nginx
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const analyzeBuild = process.env.ANALYZE === 'true'
-const projectRoot = path.resolve(__dirname, '../..')
-const npmModules = path.resolve(projectRoot, 'virtual_env/npm/node_modules')
-const npmRoot = path.resolve(projectRoot, 'virtual_env/npm')
-// Пакеты только в virtual_env/npm — ESM import из core/client их не находит (Node walk-up).
-const requireFromNpm = createRequire(path.join(npmModules, '_ergo_resolve.js'))
 const vue = requireFromNpm('@vitejs/plugin-vue')
 const AutoImport = requireFromNpm('unplugin-auto-import/vite')
 const { defineConfig, esmExternalRequirePlugin } = requireFromNpm('vite')
@@ -52,52 +51,6 @@ async function importNpmEsm(pkgName) {
 const { visualizer } = analyzeBuild
   ? await importNpmEsm('rollup-plugin-visualizer')
   : { visualizer: null }
-
-/** Пакеты лежат в virtual_env/npm/node_modules (не предок core/client). */
-function resolveFromNpmRootPlugin() {
-  const npmImporter = path.join(npmRoot, 'package.json')
-  return {
-    name: 'resolve-from-npm-root',
-    enforce: 'pre',
-    async resolveId(id, _importer, options) {
-      if (
-        !id ||
-        id.startsWith('\0') ||
-        id.startsWith('.') ||
-        id.startsWith('/') ||
-        id.startsWith('@/') ||
-        id.startsWith('@modules/') ||
-        path.isAbsolute(id) ||
-        id === 'vue' ||
-        (useFederationShared && (id === 'vue-router' || id === 'pinia' || id === 'vue-i18n')) ||
-        isBuiltin(id)
-      ) {
-        return null
-      }
-      const bare = id.startsWith('@')
-        ? id.split('/').slice(0, 2).join('/')
-        : id.split('/')[0]
-      if (!bare || !fs.existsSync(path.join(npmModules, bare))) {
-        return null
-      }
-      // Vite resolve из npm-root — корректные package exports (browser)
-      const resolved = await this.resolve(id, npmImporter, { ...options, skipSelf: true })
-      if (resolved) {
-        return resolved
-      }
-      // CSS/@import и прочие пути, которые default resolve не поднял
-      try {
-        const abs = requireFromNpm.resolve(id)
-        if (abs && abs !== id && !isBuiltin(abs) && fs.existsSync(abs)) {
-          return abs
-        }
-      } catch {
-        /* пакет есть, но субпуть не резолвится через require */
-      }
-      return null
-    },
-  }
-}
 
 const modulesRoot = path.resolve(__dirname, '../../modules')
 const clientModularity = loadClientModularityConfig()
@@ -403,7 +356,6 @@ function resolveManualChunk(id) {
   if (
     normalizedId.includes('echarts')
     || normalizedId.includes('vue-echarts')
-    || normalizedId.includes('zrender')
   ) {
     return 'vendor_echarts'
   }
@@ -418,8 +370,8 @@ function resolveManualChunk(id) {
   if (normalizedId.includes('codemirror') || normalizedId.includes('vue-codemirror')) {
     return 'vendor_editors'
   }
-  if (normalizedId.includes('exceljs') || normalizedId.includes('pdfjs-dist')) {
-    return 'vendor_heavy'
+  if (normalizedId.includes('pdfjs-dist')) {
+    return 'vendor_pdf'
   }
   if (normalizedId.includes('foliate-js')) {
     return 'vendor_epub'
@@ -560,33 +512,13 @@ function bootstrapEarlyAssetPlugin() {
   }
 }
 
-/** Старый пакет. Алиас ниже резолвит его; предупреждение пишется в лог Vite (client-dev.log). */
-function warnLucideVueNextImportPlugin() {
-  const warned = new Set()
-  const projectRoot = path.resolve(__dirname, '../..')
-  return {
-    name: 'warn-lucide-vue-next',
-    enforce: 'pre',
-    resolveId(id, importer) {
-      if (id !== 'lucide-vue-next' && !id.startsWith('lucide-vue-next/')) {
-        return null
-      }
-      const key = importer || id
-      if (!warned.has(key)) {
-        warned.add(key)
-        const where = importer
-          ? path.relative(projectRoot, importer).replaceAll('\\', '/')
-          : id
-        this.warn(`Импорт lucide-vue-next устарел (${where}). Замените на @lucide/vue.`)
-      }
-      return null
-    },
-  }
+function appResolver() {
+  return resolveFromNpmRootPlugin({ external: useFederationShared ? FEDERATION_SHARED_EXTERNALS : ['vue'] })
 }
 
 const plugins = [
   warnLucideVueNextImportPlugin(),
-  resolveFromNpmRootPlugin(),
+  appResolver(),
   bootstrapEarlyAssetPlugin(),
   clientBuildIdPlugin(ERGO_CLIENT_BUILD_ID),
   vue(),
@@ -791,6 +723,7 @@ function pdfjsWasmPlugin() {
 plugins.push(pdfjsWasmPlugin())
 
 export default defineConfig(() => ({
+  worker: { plugins: () => [resolveFromNpmRootPlugin()] },
   build: {
     // Vite 8 baseline widely available ≈ последние 2–3 года браузеров (без IE)
     target: 'baseline-widely-available',
@@ -832,6 +765,7 @@ export default defineConfig(() => ({
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [
+            chartRendererGroup,
             {
               // Один запрос вместо файла на каждый пункт меню. Редкие глифы сюда не входят.
               name: 'lucide_menu',
@@ -968,7 +902,7 @@ export default defineConfig(() => ({
     rolldownOptions: {
       plugins: [
         // Предсборка использует тот же корень пакетов, что и обычная сборка.
-        resolveFromNpmRootPlugin(),
+        appResolver(),
         {
           name: 'rolldown-stub-missing-core-imports',
           resolveId(id) {

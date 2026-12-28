@@ -1,14 +1,9 @@
+import { downloadWorkbookTemplate, runWorkbookTask } from '@/js/utils/workbook.js'
 import { dsvFormat } from 'd3'
 import { tGlobal } from '@/i18n/index.js'
 
 const EMAIL_HEADER = 'Email'
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-async function loadExcelJS() {
-  const ExcelJSModule = await import('exceljs')
-  const ExcelJS = ExcelJSModule.default || ExcelJSModule.ExcelJS || ExcelJSModule
-  return ExcelJS.Workbook || ExcelJS
-}
 
 function normalizeCellValue(value) {
   if (value == null) {
@@ -35,24 +30,11 @@ export function isValidEmailFormat(email) {
 }
 
 export async function downloadInvitationTemplate() {
-  const Workbook = await loadExcelJS()
-  const workbook = new Workbook()
-  const worksheet = workbook.addWorksheet(tGlobal('admin.invitations.sheetName'))
-
-  worksheet.columns = [{ header: EMAIL_HEADER, key: 'email', width: 40 }]
-  worksheet.getRow(1).font = { bold: true }
-  worksheet.addRow({ email: 'user@example.com' })
-
-  const buffer = await workbook.xlsx.writeBuffer()
-  const blob = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  return downloadWorkbookTemplate('shablon_priglashenij.xlsx', {
+    name: tGlobal('admin.invitations.sheetName'),
+    columns: [{ header: EMAIL_HEADER, key: 'email', width: 40 }],
+    example: { email: 'user@example.com' },
   })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'shablon_priglashenij.xlsx'
-  link.click()
-  URL.revokeObjectURL(url)
 }
 
 export async function parseInvitationEmailsFromFile(file) {
@@ -85,20 +67,7 @@ function readEmailColumn(rows) {
 }
 
 async function parseExcelEmails(file) {
-  const Workbook = await loadExcelJS()
-  const workbook = new Workbook()
-  const buffer = await file.arrayBuffer()
-  await workbook.xlsx.load(buffer)
-
-  const worksheet = workbook.worksheets[0]
-  if (!worksheet) {
-    return []
-  }
-
-  const rows = []
-  worksheet.eachRow({ includeEmpty: false }, (row, number) => {
-    rows[number - 1] = row.values.slice(1)
-  })
+  const rows = await runWorkbookTask('rows', { buffer: await file.arrayBuffer() })
   return readEmailColumn(rows)
 }
 

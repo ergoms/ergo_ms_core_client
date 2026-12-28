@@ -6,7 +6,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'node:url'
-import { createRequire, isBuiltin } from 'node:module'
+import { npmModules, requireFromNpm, resolveFromNpmRootPlugin, warnLucideVueNextImportPlugin } from './lib/viteWorkspace.js'
 import { loadClientModularityConfig, clientProjectRoot } from './lib/parse-disabled-modules.js'
 import {
   ensureFederationEntry,
@@ -16,10 +16,6 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const clientRoot = path.resolve(__dirname, '..')
 const projectRoot = clientProjectRoot
-const npmModules = path.resolve(projectRoot, 'virtual_env/npm/node_modules')
-const npmRoot = path.resolve(projectRoot, 'virtual_env/npm')
-const requireFromNpm = createRequire(path.join(npmModules, '_ergo_resolve.js'))
-
 const moduleArg = process.argv.find((a) => a.startsWith('--module='))
 const moduleName = moduleArg ? moduleArg.slice('--module='.length).trim() : ''
 if (!moduleName) {
@@ -58,66 +54,12 @@ const { build, defineConfig, esmExternalRequirePlugin } = requireFromNpm('vite')
 
 const outDir = path.resolve(projectRoot, 'virtual_env/client-remotes', moduleName)
 
-function warnLucideVueNextImportPlugin() {
-  const warned = new Set()
-  return {
-    name: 'warn-lucide-vue-next',
-    enforce: 'pre',
-    resolveId(id, importer) {
-      if (id !== 'lucide-vue-next' && !id.startsWith('lucide-vue-next/')) {
-        return null
-      }
-      const key = importer || id
-      if (!warned.has(key)) {
-        warned.add(key)
-        const where = importer
-          ? path.relative(projectRoot, importer).replaceAll('\\', '/')
-          : id
-        this.warn(`Импорт lucide-vue-next устарел (${where}). Замените на @lucide/vue.`)
-      }
-      return null
-    },
-  }
-}
-
-function resolveFromNpmRootPlugin() {
-  const npmImporter = path.join(npmRoot, 'package.json')
-  return {
-    name: 'resolve-from-npm-root',
-    enforce: 'pre',
-    async resolveId(id, _importer, options) {
-      if (
-        !id ||
-        id.startsWith('\0') ||
-        id.startsWith('.') ||
-        id.startsWith('/') ||
-        id.startsWith('@/') ||
-        path.isAbsolute(id) ||
-        isBuiltin(id) ||
-        id === 'vue' ||
-        id === 'vue-router' ||
-        id === 'pinia' ||
-        id === 'vue-i18n' ||
-        id.startsWith('ergo-shared/')
-      ) {
-        return null
-      }
-      const bare = id.startsWith('@')
-        ? id.split('/').slice(0, 2).join('/')
-        : id.split('/')[0]
-      if (!bare || !fs.existsSync(path.join(npmModules, bare))) {
-        return null
-      }
-      return this.resolve(id, npmImporter, { ...options, skipSelf: true })
-    },
-  }
-}
-
 const config = defineConfig({
+  worker: { plugins: () => [resolveFromNpmRootPlugin()] },
   root: moduleClientRoot,
   plugins: [
     warnLucideVueNextImportPlugin(),
-    resolveFromNpmRootPlugin(),
+    resolveFromNpmRootPlugin({ external: sharedList, remote: true }),
     vue(),
     // Оболочка подставляет logError сама. Сборка remote — отдельный Vite, без этого
     // вызов в .vue остаётся голым идентификатором и падает в браузере.

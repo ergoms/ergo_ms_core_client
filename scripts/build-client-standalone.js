@@ -9,16 +9,13 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'node:url'
-import { createRequire, isBuiltin } from 'node:module'
+import { createRequire } from 'node:module'
+import { chartRendererGroup, npmModules, requireFromNpm, resolveFromNpmRootPlugin } from './lib/viteWorkspace.js'
 import { clientProjectRoot } from './lib/parse-disabled-modules.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const clientRoot = path.resolve(__dirname, '..')
 const projectRoot = clientProjectRoot
-const npmModules = path.resolve(projectRoot, 'virtual_env/npm/node_modules')
-const npmRoot = path.resolve(projectRoot, 'virtual_env/npm')
-const requireFromNpm = createRequire(path.join(npmModules, '_ergo_resolve.js'))
-
 const moduleArg = process.argv.find((a) => a.startsWith('--module='))
 const moduleName = moduleArg ? moduleArg.slice('--module='.length).trim() : ''
 if (!moduleName) {
@@ -44,47 +41,8 @@ const env = applyNginxClientEnv({ ...loadProjectEnv(projectRoot), ...process.env
 const outDir = path.resolve(projectRoot, 'virtual_env/client-standalone', moduleName)
 const templateRoot = path.resolve(clientRoot, 'standalone-template')
 
-function resolveFromNpmRootPlugin() {
-  const npmImporter = path.join(npmRoot, 'package.json')
-  return {
-    name: 'resolve-from-npm-root',
-    enforce: 'pre',
-    async resolveId(id, _importer, options) {
-      if (
-        !id ||
-        id.startsWith('\0') ||
-        id.startsWith('.') ||
-        id.startsWith('/') ||
-        id.startsWith('@/') ||
-        path.isAbsolute(id) ||
-        isBuiltin(id)
-      ) {
-        return null
-      }
-      const bare = id.startsWith('@')
-        ? id.split('/').slice(0, 2).join('/')
-        : id.split('/')[0]
-      if (!bare || !fs.existsSync(path.join(npmModules, bare))) {
-        return null
-      }
-      const resolved = await this.resolve(id, npmImporter, { ...options, skipSelf: true })
-      if (resolved) {
-        return resolved
-      }
-      try {
-        const abs = requireFromNpm.resolve(id)
-        if (abs && abs !== id && !isBuiltin(abs) && fs.existsSync(abs)) {
-          return abs
-        }
-      } catch {
-        /* ignore */
-      }
-      return null
-    },
-  }
-}
-
 const config = defineConfig({
+  worker: { plugins: () => [resolveFromNpmRootPlugin()] },
   configFile: false,
   root: templateRoot,
   plugins: [resolveFromNpmRootPlugin(), vue()],
@@ -128,6 +86,9 @@ const config = defineConfig({
     outDir,
     emptyOutDir: true,
     target: 'esnext',
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [chartRendererGroup] } },
+    },
   },
 })
 
