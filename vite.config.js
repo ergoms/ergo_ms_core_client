@@ -1,5 +1,6 @@
 import { fileURLToPath, pathToFileURL, URL } from 'node:url'
 import path from 'path'
+import { chartGroups, clientAssets } from './scripts/lib/clientAssets.js'
 import fs from 'fs'
 import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -517,6 +518,7 @@ function appResolver() {
 }
 
 const plugins = [
+  clientAssets(),
   warnLucideVueNextImportPlugin(),
   appResolver(),
   bootstrapEarlyAssetPlugin(),
@@ -531,6 +533,7 @@ const plugins = [
     ],
     // Ранний boot (head): auto-import logError тянет api/monitor и убивает Slow 3G.
     exclude: [
+      /[\\/]node_modules[\\/]/,
       /[\\/]src[\\/]js[\\/](theme-manager|color-theme|boot-locale-prefetch|bootstrap-early|bootFailure)\.js$/,
     ],
     dts: 'src/auto-imports.d.ts',
@@ -766,6 +769,7 @@ export default defineConfig(() => ({
           includeDependenciesRecursively: false,
           groups: [
             chartRendererGroup,
+            ...chartGroups,
             {
               // Один запрос вместо файла на каждый пункт меню. Редкие глифы сюда не входят.
               name: 'lucide_menu',

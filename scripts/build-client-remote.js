@@ -5,6 +5,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { chartGroups, clientAssets } from './lib/clientAssets.js'
 import { fileURLToPath } from 'node:url'
 import { npmModules, requireFromNpm, resolveFromNpmRootPlugin, warnLucideVueNextImportPlugin } from './lib/viteWorkspace.js'
 import { loadClientModularityConfig, clientProjectRoot } from './lib/parse-disabled-modules.js'
@@ -58,6 +59,7 @@ const config = defineConfig({
   worker: { plugins: () => [resolveFromNpmRootPlugin()] },
   root: moduleClientRoot,
   plugins: [
+    clientAssets(),
     warnLucideVueNextImportPlugin(),
     resolveFromNpmRootPlugin({ external: sharedList, remote: true }),
     vue(),
@@ -70,6 +72,7 @@ const config = defineConfig({
         },
       ],
       exclude: [
+        /[\\/]node_modules[\\/]/,
         /[\\/]src[\\/]js[\\/](theme-manager|color-theme|boot-locale-prefetch|bootstrap-early|bootFailure)\.js$/,
       ],
       dts: false,
@@ -149,6 +152,7 @@ const config = defineConfig({
       // sharedList — у esmExternalRequirePlugin; HOST_SHARED остаётся top-level.
       external: [...HOST_SHARED],
       output: {
+        codeSplitting: { groups: chartGroups },
         assetFileNames: 'assets/[name]-[hash][extname]',
         chunkFileNames: 'chunks/[name]-[hash].js',
         paths: {
