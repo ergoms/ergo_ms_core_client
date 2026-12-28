@@ -5,6 +5,10 @@ import { useRouteQueryState, filtersObjectFromState, filtersObjectToPatch } from
 import { useToast } from '@/js/utils/toast.js'
 import { logError } from '@/js/utils/logError.js'
 import { Settings, Upload, MailPlus, UserPlus, FilePenLine } from '@lucide/vue'
+import { useServerPage } from '@/composables/useServerSearchList.js'
+import { useBreakpoint } from '@/composables/useBreakpoint.js'
+import { updatePresenceRows } from '@/core/cms/adp/admin/js/userPresenceRows.js'
+import IconActionButton from '@/components/IconActionButton.vue'
 import DataTable from '@/components/DataTable.vue'
 import SpinnerLoading from '@/components/SpinnerLoading.vue'
 import LoadingContentArea from '@/components/LoadingContentArea.vue'
@@ -16,13 +20,13 @@ import { useAdminPresenceFeed } from '@/core/cms/adp/admin/js/useAdminPresenceFe
 import FilterMenu from '@/components/FilterMenu.vue'
 import Breadcrumbs from '@/components/Breadcrumbs.vue'
 import HoverTooltip from '@/components/HoverTooltip.vue'
+import { buildFilterTooltip } from '@/js/utils/filterTooltip.js'
 import SearchInput from '@/components/SearchInput.vue'
 import AlphabetFilter from '@/components/AlphabetFilter.vue'
 import { resolveAlphabetLetters } from '@/composables/alphabetFilterLetters.js'
 import {
   USERS_FILTER_MAP,
   getUsersFilterFields,
-  buildUsersFiltersTooltip,
   buildAdminUsersQueryParams,
 } from '@/core/cms/adp/admin/js/usersListFilters.js'
 import { fetchProfileSettings } from '@/core/cms/adp/js/profileSettings.js'
@@ -46,13 +50,11 @@ const breadcrumbItems = computed(() => [
 ])
 
 const { connect: connectAdminPresenceFeed, disconnect: disconnectAdminPresenceFeed } = useAdminPresenceFeed()
-const rows = ref([])
-const totalUsers = ref(0)
+const { isSmUp, isMdUp } = useBreakpoint()
 const roles = ref([])
 const roleGroups = ref([])
 const hasAdminAccess = ref(false)
 const isCheckingAccess = ref(true)
-const isLoadingUsers = ref(false)
 const showUserSettings = ref(false)
 const showUserCreate = ref(false)
 const selectedUserRef = ref(null)
@@ -88,14 +90,10 @@ const usersFilters = computed({
 })
 const usersFilterFields = computed(() => getUsersFilterFields(roles.value))
 const usersFiltersTooltip = computed(() =>
-  buildUsersFiltersTooltip(usersFilterFields.value, usersFilters.value)
+  buildFilterTooltip(usersFilterFields.value, usersFilters.value)
     || tGlobal('admin.users.filterTooltip'),
 )
 const pendingProfileChangeCount = ref(0)
-const isQueryWatchReady = ref(false)
-
-const isOnlineFilter = computed(() => listState.value.presence === 'online')
-const isOfflineFilter = computed(() => listState.value.presence === 'offline')
 
 const profileChangeRequestsTooltip = computed(() => {
   const label = tGlobal('admin.users.profileChangeLink')
@@ -104,98 +102,6 @@ const profileChangeRequestsTooltip = computed(() => {
 })
 
 let presenceReloadTimer = null
-
-const schedulePresenceReload = () => {
-  if (!isOnlineFilter.value) {
-    return
-  }
-  if (presenceReloadTimer) {
-    clearTimeout(presenceReloadTimer)
-  }
-  presenceReloadTimer = setTimeout(() => {
-    loadUsers()
-  }, 500)
-}
-
-watch(
-  () => presenceStore.state.entries,
-  (entries) => {
-    const statusFor = (row) => (row.public_id ? entries[String(row.public_id)] : null)
-
-    if (isOnlineFilter.value) {
-      const prevCount = rows.value.length
-      rows.value = rows.value
-        .filter((row) => {
-          const status = statusFor(row)
-          return status ? status.isOnline : row.is_online
-        })
-        .map((row) => {
-          const status = statusFor(row)
-          if (!status) {
-            return row
-          }
-          return {
-            ...row,
-            is_online: status.isOnline,
-            last_seen: status.lastSeen,
-          }
-        })
-
-      if (rows.value.length !== prevCount) {
-        totalUsers.value = Math.max(0, totalUsers.value - (prevCount - rows.value.length))
-      }
-
-      const rowIds = new Set(
-        rows.value.map((row) => row.public_id).filter(Boolean).map(String),
-      )
-      const hasNewOnline = Object.entries(entries).some(
-        ([id, status]) => status?.isOnline && !rowIds.has(String(id)),
-      )
-      if (hasNewOnline) {
-        schedulePresenceReload()
-      }
-      return
-    }
-
-    if (isOfflineFilter.value) {
-      const prevCount = rows.value.length
-      rows.value = rows.value
-        .filter((row) => {
-          const status = statusFor(row)
-          return status ? !status.isOnline : !row.is_online
-        })
-        .map((row) => {
-          const status = statusFor(row)
-          if (!status) {
-            return row
-          }
-          return {
-            ...row,
-            is_online: status.isOnline,
-            last_seen: status.lastSeen,
-          }
-        })
-
-      if (rows.value.length !== prevCount) {
-        totalUsers.value = Math.max(0, totalUsers.value - (prevCount - rows.value.length))
-      }
-      return
-    }
-
-    rows.value = rows.value.map((row) => {
-      const status = statusFor(row)
-      if (!status) {
-        return row
-      }
-      return {
-        ...row,
-        is_online: status.isOnline,
-        last_seen: status.lastSeen,
-      }
-    })
-  },
-  { deep: true },
-)
 
 const mapUserToRow = (user) => ({
   user_id: user.user_id,
@@ -214,23 +120,43 @@ const mapUserToRow = (user) => ({
   avatar_url: user.avatar_url || null,
 })
 
-const loadUsers = async () => {
-  isLoadingUsers.value = true
-  try {
-    const data = await getAdminUsers(buildAdminUsersQueryParams(listState.value, rowsPerPage.value))
-    rows.value = (data.users || []).map(mapUserToRow)
-    seedFromUsers(data.users || [])
-    totalUsers.value = data.total ?? rows.value.length
-    if (data.page && data.page !== listState.value.page) {
-      await patchState({ page: data.page }, { immediate: true, silent: true })
-    }
-  } catch (error) {
+const { rows, total: totalUsers, isLoading: isLoadingUsers, load: loadUsers } = useServerPage({
+  state: listState,
+  patchState,
+  pageSize: rowsPerPage,
+  fetchPage: (query, size) => getAdminUsers(buildAdminUsersQueryParams(query, size)),
+  mapMeta: data => ({
+    items: data.users ?? [],
+    total: data.total ?? data.users?.length ?? 0,
+    page: data.page,
+    page_size: data.page_size,
+  }),
+  mapRows: users => {
+    seedFromUsers(users)
+    return users.map(mapUserToRow)
+  },
+  onError: error => {
     logError('Ошибка загрузки пользователей:', error)
     toast.error(tGlobal('admin.users.loadError'))
-  } finally {
-    isLoadingUsers.value = false
-  }
-}
+  },
+})
+
+// Store заменяет запись целиком. Снимок сохраняет старые статусы для сравнения.
+watch(
+  () => ({ ...presenceStore.state.entries }),
+  (entries, previous) => {
+    if (!hasAdminAccess.value) return
+    const { items, removed, reload } = updatePresenceRows(rows.value, entries, previous, listState.value.presence)
+    rows.value = items
+    totalUsers.value = Math.max(0, totalUsers.value - removed)
+    if (reload && !presenceReloadTimer) {
+      presenceReloadTimer = setTimeout(() => {
+        presenceReloadTimer = null
+        loadUsers()
+      }, 500)
+    }
+  },
+)
 
 const loadRefs = async () => {
   const [nextRoles, nextRoleGroups] = await Promise.all([
@@ -265,8 +191,6 @@ onMounted(async () => {
       accessDeniedState.title = tGlobal('admin.access.deniedTitle')
       accessDeniedState.message = tGlobal('admin.users.accessCheckFailed')
     }
-  } finally {
-    isQueryWatchReady.value = true
   }
 })
 
@@ -278,9 +202,11 @@ onUnmounted(() => {
 })
 
 watchState(() => {
-  if (!isQueryWatchReady.value || !hasAdminAccess.value) {
+  if (!hasAdminAccess.value) {
     return
   }
+  clearTimeout(presenceReloadTimer)
+  presenceReloadTimer = null
   loadUsers()
 })
 
@@ -300,35 +226,35 @@ const columns = computed(() => [
   {
     key: 'date_joined',
     label: tGlobal('admin.users.colRegistered'),
-    headerStyle: { textAlign: 'center' },
-    cellStyle: { textAlign: 'center' },
+    headerClass: 'text-center',
+    cellClass: 'text-center',
     hideBelow: 'md',
   },
   {
     key: 'last_activity',
     label: tGlobal('admin.users.colLastActive'),
-    headerStyle: { textAlign: 'center' },
-    cellStyle: { textAlign: 'center' },
+    headerClass: 'text-center',
+    cellClass: 'text-center',
     hideBelow: 'lg',
   },
   {
     key: 'role',
     label: tGlobal('admin.users.colRole'),
-    headerStyle: { textAlign: 'center' },
-    cellStyle: { textAlign: 'center' },
+    headerClass: 'text-center',
+    cellClass: 'text-center',
   },
   {
     key: 'role_groups',
     label: tGlobal('admin.users.colGroups'),
-    headerStyle: { textAlign: 'center' },
-    cellStyle: { textAlign: 'center' },
+    headerClass: 'text-center',
+    cellClass: 'text-center',
     hideBelow: 'md',
   },
   {
     key: 'actions',
-    label: '',
-    headerStyle: { textAlign: 'right' },
-    cellStyle: { textAlign: 'right' },
+    label: tGlobal('admin.access.headers.actions'),
+    headerClass: 'text-end',
+    cellClass: 'text-end',
   },
 ])
 
@@ -339,14 +265,6 @@ const openUserSettings = (item) => {
   }
   selectedUserRef.value = item.public_id
   showUserSettings.value = true
-}
-
-const handleUserSaved = async () => {
-  await loadUsers()
-}
-
-const handleUserDeleted = async () => {
-  await loadUsers()
 }
 
 const openUserCreate = () => {
@@ -361,25 +279,30 @@ const handleUserCreated = async () => {
   }
 }
 
-const goToImport = () => {
-  router.push({ name: 'ImportUsersPanel' })
+function routeAction(icon, text, name) {
+  return {
+    id: name,
+    icon,
+    text,
+    prefetch: () => prefetchRouteByName(router, name),
+    run: () => router.push({ name }),
+  }
 }
 
-const goToInvitations = () => {
-  router.push({ name: 'InvitationsPanel' })
-}
-
-const goToProfileChangeRequests = () => {
-  router.push({ name: 'ProfileChangeRequestsPanel' })
-}
-
-function prefetchAdminRoute(name) {
-  prefetchRouteByName(router, name)
-}
-
-function prefetchUserCreateModal() {
-  void import('@/core/cms/adp/admin/UsersComponent/AdminUserCreateModal.vue')
-}
+const toolbarActions = computed(() => [
+  {
+    id: 'create',
+    icon: UserPlus,
+    text: tGlobal('admin.users.createTooltip'),
+    prefetch: () => import('@/core/cms/adp/admin/UsersComponent/AdminUserCreateModal.vue'),
+    run: openUserCreate,
+  },
+  routeAction(MailPlus, tGlobal('admin.users.invitationsTooltip'), 'InvitationsPanel'),
+  ...(!profileSelfEditEnabled.value
+    ? [routeAction(FilePenLine, profileChangeRequestsTooltip.value, 'ProfileChangeRequestsPanel')]
+    : []),
+  routeAction(Upload, tGlobal('admin.users.importTooltip'), 'ImportUsersPanel'),
+])
 
 const loadProfileChangeMeta = async () => {
   try {
@@ -435,26 +358,17 @@ const getItemKey = (item) => item.user_id
             </div>
           </div>
           <div class="actions-wrapper">
-            <HoverTooltip :text="tGlobal('admin.users.createTooltip')">
-              <button type="button" class="btn users-toolbar-icon-btn" :aria-label="tGlobal('admin.users.createTooltip')" @mouseenter="prefetchUserCreateModal" @focus="prefetchUserCreateModal" @click="openUserCreate">
-                <UserPlus :size="20" aria-hidden="true" />
-              </button>
-            </HoverTooltip>
-            <HoverTooltip :text="tGlobal('admin.users.invitationsTooltip')">
-              <button type="button" class="btn users-toolbar-icon-btn" :aria-label="tGlobal('admin.users.invitationsTooltip')" @mouseenter="prefetchAdminRoute('InvitationsPanel')" @focus="prefetchAdminRoute('InvitationsPanel')" @click="goToInvitations">
-                <MailPlus :size="20" aria-hidden="true" />
-              </button>
-            </HoverTooltip>
-            <HoverTooltip v-if="!profileSelfEditEnabled" :text="profileChangeRequestsTooltip">
-              <button type="button" class="btn users-toolbar-icon-btn" :aria-label="profileChangeRequestsTooltip" @mouseenter="prefetchAdminRoute('ProfileChangeRequestsPanel')" @focus="prefetchAdminRoute('ProfileChangeRequestsPanel')" @click="goToProfileChangeRequests">
-                <FilePenLine :size="20" aria-hidden="true" />
-              </button>
-            </HoverTooltip>
-            <HoverTooltip :text="tGlobal('admin.users.importTooltip')">
-              <button type="button" class="btn users-toolbar-icon-btn" :aria-label="tGlobal('admin.users.importTooltip')" @mouseenter="prefetchAdminRoute('ImportUsersPanel')" @focus="prefetchAdminRoute('ImportUsersPanel')" @click="goToImport">
-                <Upload :size="20" aria-hidden="true" />
-              </button>
-            </HoverTooltip>
+            <IconActionButton
+              v-for="action in toolbarActions"
+              :key="action.id"
+              :icon="action.icon"
+              :icon-size="20"
+              :size="isMdUp ? 'md' : 'lg'"
+              :text="action.text"
+              @mouseenter="action.prefetch"
+              @focusin="action.prefetch"
+              @click="action.run"
+            />
           </div>
         </div>
 
@@ -503,15 +417,19 @@ const getItemKey = (item) => item.user_id
 
       <template #cell-actions="{ item }">
         <div class="actions-cell">
-          <button type="button" class="btn-action btn-action--edit" :aria-label="tGlobal('admin.users.settingsAria')" @click="openUserSettings(item)">
-            <Settings :size="15" />
-          </button>
+          <IconActionButton
+            :icon="Settings"
+            :text="tGlobal('admin.users.settingsAria')"
+            :aria-label="[tGlobal('admin.users.settingsAria'), item.user].join(' ')"
+            :size="isSmUp ? 'sm' : 'lg'"
+            @click="openUserSettings(item)"
+          />
         </div>
       </template>
     </DataTable>
     </LoadingContentArea>
 
-    <AdminUserSettingsModal v-if="showUserSettings" v-model:show="showUserSettings" :user-ref="selectedUserRef" :roles="roles" :role-groups="roleGroups" @saved="handleUserSaved" @deleted="handleUserDeleted"/>
+    <AdminUserSettingsModal v-if="showUserSettings" v-model:show="showUserSettings" :user-ref="selectedUserRef" :roles="roles" :role-groups="roleGroups" @saved="loadUsers()" @deleted="loadUsers()"/>
     <AdminUserCreateModal v-if="showUserCreate" v-model:show="showUserCreate" :roles="roles" :role-groups="roleGroups" @created="handleUserCreated"/>
         </div>
       </div>
@@ -652,30 +570,6 @@ const getItemKey = (item) => item.user_id
 
   :deep(.hover-tooltip) {
     flex: 0 0 auto;
-  }
-}
-
-.users-toolbar-icon-btn {
-  display: inline-flex;
-  background-color: transparent;
-  border-radius: 1.5rem;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0;
-
-  &:hover {
-    background-color: var(--color-hover-background);
-  }
-
-  @media (width < $ui-bp-md) {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
   }
 }
 

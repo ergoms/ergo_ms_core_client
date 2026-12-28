@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { resizeCrop } from '@/js/utils/cropGeometry.js'
 
 const props = defineProps({
   imageSrc: {
@@ -35,15 +36,7 @@ const cropX = ref(0)
 const cropY = ref(0)
 const cropWidth = ref(0)
 const cropHeight = ref(0)
-const isDragging = ref(false)
-const isResizing = ref(false)
-const dragStartX = ref(0)
-const dragStartY = ref(0)
-const dragStartCropX = ref(0)
-const dragStartCropY = ref(0)
-const dragStartCropWidth = ref(0)
-const dragStartCropHeight = ref(0)
-const resizeHandle = ref(null)
+let dragStart = null
 
 // Размеры контейнера
 const containerWidth = ref(400)
@@ -289,191 +282,46 @@ function handleMouseDown(event) {
   const y = event.clientY - rect.top
 
   const handle = getResizeHandle(x, y)
-  if (handle) {
-    isResizing.value = true
-    resizeHandle.value = handle
-    dragStartX.value = x
-    dragStartY.value = y
-    dragStartCropX.value = cropX.value
-    dragStartCropY.value = cropY.value
-    dragStartCropWidth.value = cropWidth.value
-    dragStartCropHeight.value = cropHeight.value
-  } else if (isPointInCropArea(x, y)) {
-    isDragging.value = true
-    dragStartX.value = x
-    dragStartY.value = y
-    dragStartCropX.value = cropX.value
-    dragStartCropY.value = cropY.value
+  if (!handle && !isPointInCropArea(x, y)) return
+  dragStart = {
+    x, y, handle,
+    crop: { x: cropX.value, y: cropY.value, width: cropWidth.value, height: cropHeight.value },
   }
 }
 
-// Обработка перемещения мыши
 function handleMouseMove(event) {
   if (!imageLoaded.value) return
 
   const rect = canvasRef.value.getBoundingClientRect()
   const x = event.clientX - rect.left
   const y = event.clientY - rect.top
-
-  if (isResizing.value && resizeHandle.value) {
-    const deltaX = x - dragStartX.value
-    const deltaY = y - dragStartY.value
-
-    // Используем начальные значения для вычислений
-    const startX = dragStartCropX.value
-    const startY = dragStartCropY.value
-    const startW = dragStartCropWidth.value
-    const startH = dragStartCropHeight.value
-
-    let newX = startX
-    let newY = startY
-    let newWidth = startW
-    let newHeight = startH
-
-    // Вычисляем изменение размера на основе перемещения мыши
-    // Используем среднее значение delta для плавного масштабирования с сохранением пропорций
-    let sizeDelta = 0
-
-    switch (resizeHandle.value) {
-      case 'nw': // Верхний левый - уменьшение при движении вправо/вниз
-        sizeDelta = (-deltaX - deltaY) / 2
-        newWidth = startW + sizeDelta
-        newHeight = newWidth / props.aspectRatio
-        newX = startX + startW - newWidth
-        newY = startY + startH - newHeight
-        break
-      case 'ne': // Верхний правый - увеличение при движении вправо, уменьшение при движении вниз
-        sizeDelta = (deltaX - deltaY) / 2
-        newWidth = startW + sizeDelta
-        newHeight = newWidth / props.aspectRatio
-        // X остаётся на месте (правый край двигается)
-        newY = startY + startH - newHeight
-        break
-      case 'sw': // Нижний левый - уменьшение при движении вправо, увеличение при движении вниз
-        sizeDelta = (-deltaX + deltaY) / 2
-        newWidth = startW + sizeDelta
-        newHeight = newWidth / props.aspectRatio
-        newX = startX + startW - newWidth
-        // Y остаётся на месте (нижний край двигается)
-        break
-      case 'se': // Нижний правый - увеличение при движении вправо/вниз
-        sizeDelta = (deltaX + deltaY) / 2
-        newWidth = startW + sizeDelta
-        newHeight = newWidth / props.aspectRatio
-        // X и Y остаются на месте
-        break
-    }
-
-    // Минимальные размеры
-    const minW = props.minWidth
-    const minH = props.minHeight
-
-    // Получаем границы изображения
-    const { x: imgMinX, y: imgMinY, width: dispW, height: dispH } = getDisplayRect()
-    const imgMaxX = imgMinX + dispW
-    const imgMaxY = imgMinY + dispH
-
-    // Ограничиваем минимальный размер
-    if (newWidth < minW) {
-      const oldWidth = newWidth
-      newWidth = minW
-      newHeight = newWidth / props.aspectRatio
-      // Корректируем позицию в зависимости от угла
-      if (resizeHandle.value === 'nw' || resizeHandle.value === 'sw') {
-        newX = newX - (newWidth - oldWidth)
-      }
-      if (resizeHandle.value === 'nw' || resizeHandle.value === 'ne') {
-        newY = newY - (newHeight - (oldWidth / props.aspectRatio))
-      }
-    }
-
-    // Ограничиваем по границам изображения
-    // Левая граница
-    if (newX < imgMinX) {
-      if (resizeHandle.value === 'nw' || resizeHandle.value === 'sw') {
-        const overflow = imgMinX - newX
-        newX = imgMinX
-        newWidth = newWidth - overflow
-        newHeight = newWidth / props.aspectRatio
-        if (resizeHandle.value === 'nw') {
-          newY = startY + startH - newHeight
-        }
-      }
-    }
-
-    // Верхняя граница
-    if (newY < imgMinY) {
-      if (resizeHandle.value === 'nw' || resizeHandle.value === 'ne') {
-        const overflow = imgMinY - newY
-        newY = imgMinY
-        newHeight = newHeight - overflow
-        newWidth = newHeight * props.aspectRatio
-        if (resizeHandle.value === 'nw') {
-          newX = startX + startW - newWidth
-        }
-      }
-    }
-
-    // Правая граница
-    if (newX + newWidth > imgMaxX) {
-      if (resizeHandle.value === 'ne' || resizeHandle.value === 'se') {
-        newWidth = imgMaxX - newX
-        newHeight = newWidth / props.aspectRatio
-        if (resizeHandle.value === 'ne') {
-          newY = startY + startH - newHeight
-        }
-      }
-    }
-
-    // Нижняя граница
-    if (newY + newHeight > imgMaxY) {
-      if (resizeHandle.value === 'sw' || resizeHandle.value === 'se') {
-        newHeight = imgMaxY - newY
-        newWidth = newHeight * props.aspectRatio
-        if (resizeHandle.value === 'sw') {
-          newX = startX + startW - newWidth
-        }
-      }
-    }
-
-    // Финальная проверка минимальных размеров
-    if (newWidth >= minW && newHeight >= minH) {
-      cropX.value = newX
-      cropY.value = newY
-      cropWidth.value = newWidth
-      cropHeight.value = newHeight
-    }
-
-    requestSmoothDraw()
-  } else if (isDragging.value) {
-    const deltaX = x - dragStartX.value
-    const deltaY = y - dragStartY.value
-
-    let newX = dragStartCropX.value + deltaX
-    let newY = dragStartCropY.value + deltaY
-    const { x: minX, y: minY, width: dispW, height: dispH } = getDisplayRect()
-    const maxX = minX + dispW - cropWidth.value
-    const maxY = minY + dispH - cropHeight.value
-
-    // Ограничиваем перемещение границами изображения
-    newX = Math.max(minX, Math.min(newX, maxX))
-    newY = Math.max(minY, Math.min(newY, maxY))
-
-    cropX.value = newX
-    cropY.value = newY
-
-    requestSmoothDraw()
-  } else {
-    // Обновляем курсор когда не перетаскиваем
+  if (!dragStart) {
     updateCursor(x, y)
+    return
   }
+
+  const dx = x - dragStart.x
+  const dy = y - dragStart.y
+  const { crop, handle } = dragStart
+  const bounds = getDisplayRect()
+  if (handle) {
+    const next = resizeCrop(crop, bounds, handle, dx, dy, props)
+    if (!next) return
+    cropX.value = next.x
+    cropY.value = next.y
+    cropWidth.value = next.width
+    cropHeight.value = next.height
+  } else {
+    const maxX = bounds.x + bounds.width - crop.width
+    const maxY = bounds.y + bounds.height - crop.height
+    cropX.value = Math.max(bounds.x, Math.min(crop.x + dx, maxX))
+    cropY.value = Math.max(bounds.y, Math.min(crop.y + dy, maxY))
+  }
+  requestSmoothDraw()
 }
 
-// Обработка отпускания мыши
 function handleMouseUp() {
-  isDragging.value = false
-  isResizing.value = false
-  resizeHandle.value = null
+  dragStart = null
 }
 
 // Обработка изменения размера окна

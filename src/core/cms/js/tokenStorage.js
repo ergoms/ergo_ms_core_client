@@ -121,6 +121,11 @@ export function getSessionClaim(name) {
   return payload?.[name] ?? null
 }
 
+export function accountStorageKey(prefix) {
+  const publicId = getSessionClaim('user_public_id')
+  return publicId ? prefix + ':' + publicId : null
+}
+
 /**
  * user_id из access JWT (SimpleJWT USER_ID_CLAIM), или null.
  */

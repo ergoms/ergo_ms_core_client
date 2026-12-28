@@ -105,6 +105,7 @@ function onActivate() {
   border-radius: 999px;
   background-color: var(--ios-toggle-track-off);
   transition: background-color 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  @include ui-reduced-motion;
 }
 
 .toggle-switch__thumb {
@@ -117,6 +118,7 @@ function onActivate() {
   background-color: var(--ios-toggle-thumb);
   box-shadow: var(--ios-toggle-thumb-shadow);
   transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  @include ui-reduced-motion;
 }
 
 .toggle-switch--on {

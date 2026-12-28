@@ -1,7 +1,9 @@
 ﻿<script setup>
 import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
-import { useRouteQueryState } from '@/composables/useRouteQueryState.js'
+import { ref, computed, defineAsyncComponent } from 'vue'
+import { useAdminStatusList } from '@/core/cms/adp/admin/js/useAdminStatusList.js'
+import { useBreakpoint } from '@/composables/useBreakpoint.js'
+import IconActionButton from '@/components/IconActionButton.vue'
 import { useToast } from '@/js/utils/toast.js'
 import { MailPlus, Copy, Mail, Ban, FileSpreadsheet, Trash2, Eraser, } from '@lucide/vue'
 import DataTable from '@/components/DataTable.vue'
@@ -13,11 +15,10 @@ import SearchInput from '@/components/SearchInput.vue'
 import HoverTooltip from '@/components/HoverTooltip.vue'
 import { runWithConfirm, confirmAction } from '@/js/utils/confirm.js'
 import { formatDateTime } from '@/js/utils/timeUtils.js'
-import { checkAccessToAdminPanel } from '@/core/cms/adp/admin/js/adminAccessApi.js'
-import { accessDeniedState } from '@/js/accessDeniedState'
 import { tGlobal } from '@/i18n/index.js'
 import { fetchInvitations, revokeInvitation, resendInvitation, clearInvitations, } from '@/core/cms/adp/admin/js/invitationService'
 import { copyTextToClipboard } from '@/js/utils/clipboard.js'
+import { copyInviteLink } from '@/core/cms/adp/admin/js/copyInviteLink.js'
 
 const { t } = useAppI18n()
 
@@ -35,35 +36,32 @@ const breadcrumbItems = computed(() => [
   { label: t('admin.invitations.management') },
 ])
 
-const hasAdminAccess = ref(false)
-const isCheckingAccess = ref(true)
-const isLoading = ref(false)
-const rows = ref([])
-const totalItems = ref(0)
+const { isSmUp, isMdUp } = useBreakpoint()
+const actionSize = computed(() => isSmUp.value ? 'sm' : 'lg')
+const toolbarSize = computed(() => isMdUp.value ? 'md' : 'lg')
 const totalAll = ref(0)
 const inactiveCount = ref(0)
 const pendingCount = ref(0)
 const registrationMode = ref('open')
-const rowsPerPage = ref(12)
-
-const { state: listState, patchState, watchState } = useRouteQueryState({
-  q: { default: '' },
-  page: { default: 1, type: 'number' },
+const {
+  hasAdminAccess, isCheckingAccess, rows, totalItems, rowsPerPage, isLoading, load: loadInvitations,
+  searchQuery, currentPage, statusFilter, handleSearchQuery, goToPage,
+} = useAdminStatusList({
   status: { default: 'all', enum: ['all', 'pending', 'used', 'expired', 'revoked'] },
-}, { debounceKeys: ['q'] })
-
-const searchQuery = computed(() => listState.value.q)
-const currentPage = computed(() => listState.value.page)
-const statusFilter = computed({
-  get: () => listState.value.status,
-  set: (value) => {
-    patchState({ status: value }, { immediate: true })
+  fetchItems: fetchInvitations,
+  itemsKey: 'invitations',
+  loadError: 'admin.invitations.loadError',
+  onGranted: () => { void import('@/core/cms/adp/admin/InvitationsComponents/InvitationCreateModal.vue') },
+  onSummary(data, total) {
+    totalAll.value = data.total_all ?? total
+    inactiveCount.value = data.inactive_count ?? 0
+    pendingCount.value = data.pending_count ?? 0
+    registrationMode.value = data.registration_mode || 'open'
   },
 })
 
 const showCreateModal = ref(false)
 const showBulkModal = ref(false)
-const isQueryWatchReady = ref(false)
 
 const STATUS_OPTIONS = [
   { id: 'all', name: tGlobal('admin.invitations.allStatuses') },
@@ -105,12 +103,12 @@ const statusClass = {
 }
 
 const columns = [
-  { key: 'email', label: 'Email' },
-  { key: 'status', label: tGlobal('admin.invitations.colStatus'), headerStyle: { textAlign: 'center' }, cellStyle: { textAlign: 'center' } },
+  { key: 'email', label: tGlobal('admin.invitations.email') },
+  { key: 'status', label: tGlobal('admin.invitations.colStatus'), headerClass: 'text-center', cellClass: 'text-center' },
   { key: 'invited_by_name', label: tGlobal('admin.invitations.colInvitedBy'), hideBelow: 'md' },
-  { key: 'created_at', label: tGlobal('admin.invitations.colCreated'), headerStyle: { textAlign: 'center' }, cellStyle: { textAlign: 'center' }, hideBelow: 'lg' },
-  { key: 'expires_at', label: tGlobal('admin.invitations.colExpires'), headerStyle: { textAlign: 'center' }, cellStyle: { textAlign: 'center' }, hideBelow: 'md' },
-  { key: 'actions', label: tGlobal('admin.invitations.colActions'), headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right' } },
+  { key: 'created_at', label: tGlobal('admin.invitations.colCreated'), headerClass: 'text-center', cellClass: 'text-center', hideBelow: 'lg' },
+  { key: 'expires_at', label: tGlobal('admin.invitations.colExpires'), headerClass: 'text-center', cellClass: 'text-center', hideBelow: 'md' },
+  { key: 'actions', label: tGlobal('admin.invitations.colActions'), headerClass: 'text-end', cellClass: 'text-end' },
 ]
 
 const getItemKey = (item) => item.id
@@ -118,76 +116,6 @@ const getItemKey = (item) => item.id
 const formatDateTimeValue = (value) => {
   if (!value) return '—'
   return formatDateTime(value)
-}
-
-const loadInvitations = async () => {
-  isLoading.value = true
-  try {
-    const data = await fetchInvitations({
-      page: currentPage.value,
-      page_size: rowsPerPage.value,
-      q: searchQuery.value.trim() || undefined,
-      status: statusFilter.value === 'all' ? undefined : statusFilter.value,
-    })
-    rows.value = data.invitations || []
-    totalItems.value = data.total ?? rows.value.length
-    totalAll.value = data.total_all ?? totalItems.value
-    inactiveCount.value = data.inactive_count ?? 0
-    pendingCount.value = data.pending_count ?? 0
-    registrationMode.value = data.registration_mode || 'open'
-    if (data.page && data.page !== listState.value.page) {
-      await patchState({ page: data.page }, { immediate: true, silent: true })
-    }
-  } catch (error) {
-    logError('Ошибка загрузки приглашений:', error)
-    toast.error(tGlobal('admin.invitations.loadError'))
-  } finally {
-    isLoading.value = false
-  }
-}
-
-onMounted(async () => {
-  try {
-    const accessData = await checkAccessToAdminPanel()
-    if (!accessData.access_to_panel) {
-      toast.error(tGlobal('admin.users.noAdminAccess'))
-      accessDeniedState.active = true
-      accessDeniedState.title = tGlobal('admin.access.deniedTitle')
-      accessDeniedState.message = tGlobal('admin.access.adminRequired')
-      return
-    }
-    hasAdminAccess.value = true
-    isCheckingAccess.value = false
-    void import('@/core/cms/adp/admin/InvitationsComponents/InvitationCreateModal.vue')
-    await loadInvitations()
-  } catch (error) {
-    logError('Ошибка проверки прав доступа:', error)
-    toast.error(tGlobal('admin.users.accessCheckError'))
-    accessDeniedState.active = true
-    accessDeniedState.title = tGlobal('admin.access.deniedTitle')
-    accessDeniedState.message = tGlobal('admin.users.accessCheckFailed')
-  } finally {
-    isQueryWatchReady.value = true
-  }
-})
-
-watchState(() => {
-  if (!isQueryWatchReady.value || !hasAdminAccess.value) {
-    return
-  }
-  loadInvitations()
-})
-
-const handlePageChange = (page) => {
-  patchState({ page: Number(page) }, { immediate: true })
-}
-
-const handleSearchQuery = (query) => {
-  patchState({ q: query })
-}
-
-const handleStatusFilterChange = () => {
-  patchState({ status: statusFilter.value }, { immediate: true })
 }
 
 const openCreateModal = () => {
@@ -203,8 +131,6 @@ const handleInvitationCreated = ({ sendEmail, emailWarning }) => {
     toast.warning(tGlobal('admin.invitations.createdNoEmail'))
   } else if (sendEmail) {
     toast.success(tGlobal('admin.invitations.createdAndSent'))
-  } else {
-    toast.success(tGlobal('admin.invitations.createdLinkCopied'))
   }
   loadInvitations()
 }
@@ -212,25 +138,6 @@ const handleInvitationCreated = ({ sendEmail, emailWarning }) => {
 const handleBulkCompleted = () => {
   toast.success(tGlobal('admin.invitations.listUpdated'))
   loadInvitations()
-}
-
-const copyInviteLink = async (item) => {
-  if (item.status === 'revoked') {
-    return
-  }
-
-  const inviteUrl = item.invite_url?.trim()
-  if (!inviteUrl) {
-    toast.error(tGlobal('admin.invitations.linkUnavailable'))
-    return
-  }
-
-  try {
-    await copyTextToClipboard(inviteUrl)
-    toast.success(tGlobal('admin.invitations.linkCopied'))
-  } catch {
-    toast.error(tGlobal('admin.invitations.linkCopyFailed'))
-  }
 }
 
 const copyEmail = async (email) => {
@@ -294,10 +201,8 @@ const openClearConfirm = async (scope) => {
     } else {
       toast.info(result.message || tGlobal('admin.invitations.nothingToDelete'))
     }
-    await patchState({ page: 1 }, { immediate: true })
-    if (listState.value.page === 1) {
-      await loadInvitations()
-    }
+    if (currentPage.value === 1) await loadInvitations()
+    else goToPage(1)
   })
 }
 </script>
@@ -339,52 +244,56 @@ const openClearConfirm = async (scope) => {
           <SearchInput id="invitations-search" :model-value="searchQuery" layout="fixed" :placeholder="t('admin.invitations.searchPlaceholder')" :show-icon="true" background="primary" focus-border="primary" @update:model-value="handleSearchQuery"/>
           <div class="status-filter">
             <HoverTooltip :text="t('admin.invitations.statusTooltip')">
-              <SelectBox id="invitations-status" v-model="statusFilter" :options="STATUS_OPTIONS" value-key="id" label-key="name" :include-all-option="false" @update:model-value="handleStatusFilterChange"/>
+              <SelectBox id="invitations-status" v-model="statusFilter" :options="STATUS_OPTIONS" value-key="id" label-key="name" :include-all-option="false" :aria-label="t('admin.invitations.statusTooltip')"/>
             </HoverTooltip>
           </div>
         </div>
 
         <div class="actions-wrapper">
-          <HoverTooltip :text="t('admin.invitations.oneInvitation')">
-            <span class="invitations-icon-btn-wrap">
-              <button type="button" class="btn invitations-toolbar-icon-btn" :aria-label="t('admin.invitations.oneInvitation')" :disabled="isLoading" @click="openCreateModal">
-                <MailPlus :size="20" aria-hidden="true" />
-              </button>
-            </span>
-          </HoverTooltip>
-          <HoverTooltip :text="t('admin.invitations.importExcel')">
-            <span class="invitations-icon-btn-wrap">
-              <button type="button" class="btn invitations-toolbar-icon-btn" :aria-label="t('admin.invitations.importExcel')" :disabled="isLoading" @click="openBulkModal">
-                <FileSpreadsheet :size="20" aria-hidden="true" />
-              </button>
-            </span>
-          </HoverTooltip>
-          <HoverTooltip :text="t('admin.invitations.clearInactive')">
-            <span class="invitations-icon-btn-wrap">
-              <button type="button" class="btn invitations-toolbar-icon-btn" :aria-label="t('admin.invitations.clearInactive')" :disabled="isLoading || inactiveCount === 0" @click="openClearConfirm('inactive')">
-                <Eraser :size="20" aria-hidden="true" />
-              </button>
-            </span>
-          </HoverTooltip>
-          <HoverTooltip :text="t('admin.invitations.clearAll')">
-            <span class="invitations-icon-btn-wrap">
-              <button type="button" class="btn invitations-toolbar-icon-btn invitations-toolbar-icon-btn--danger" :aria-label="t('admin.invitations.clearAll')" :disabled="isLoading || totalAll === 0" @click="openClearConfirm('all')">
-                <Trash2 :size="20" aria-hidden="true" />
-              </button>
-            </span>
-          </HoverTooltip>
+          <IconActionButton
+            :icon="MailPlus"
+            :size="toolbarSize"
+            :text="t('admin.invitations.oneInvitation')"
+            :disabled="isLoading"
+            @click="openCreateModal"
+          />
+          <IconActionButton
+            :icon="FileSpreadsheet"
+            :size="toolbarSize"
+            :text="t('admin.invitations.importExcel')"
+            :disabled="isLoading"
+            @click="openBulkModal"
+          />
+          <IconActionButton
+            :icon="Eraser"
+            :size="toolbarSize"
+            :text="t('admin.invitations.clearInactive')"
+            :disabled="isLoading || inactiveCount === 0"
+            @click="openClearConfirm('inactive')"
+          />
+          <IconActionButton
+            :icon="Trash2"
+            :size="toolbarSize"
+            variant="danger"
+            :text="t('admin.invitations.clearAll')"
+            :disabled="isLoading || totalAll === 0"
+            @click="openClearConfirm('all')"
+          />
         </div>
       </div>
 
       <LoadingContentArea :loading="isLoading">
-        <DataTable :items="rows" :columns="columns" :items-per-page="rowsPerPage" :current-page="currentPage" :total-items="totalItems" :empty-text="tableEmptyText" :get-item-key="getItemKey" :enable-pagination="true" @update:current-page="handlePageChange">
+        <DataTable :items="rows" :columns="columns" :items-per-page="rowsPerPage" :current-page="currentPage" :total-items="totalItems" :empty-text="tableEmptyText" :get-item-key="getItemKey" :enable-pagination="true" @update:current-page="goToPage">
         <template #cell-email="{ item }">
           <div class="invitations-email-cell">
             <div class="d-flex align-items-center gap-2">
               <span class="invitations-email-text">{{ item.email }}</span>
-              <button type="button" class="btn-action" :title="t('admin.invitations.copyEmail')" :aria-label="t('admin.invitations.copyEmail')" @click.stop="copyEmail(item.email)">
-                <Copy :size="15" />
-              </button>
+              <IconActionButton
+                :icon="Copy"
+                :size="actionSize"
+                :text="t('admin.invitations.copyEmail')"
+                @click="copyEmail(item.email)"
+              />
             </div>
             <small v-if="item.note" class="invitations-email-note">{{ item.note }}</small>
           </div>
@@ -410,15 +319,31 @@ const openClearConfirm = async (scope) => {
 
         <template #cell-actions="{ item }">
           <div class="actions-cell">
-            <button type="button" class="btn-action" :disabled="item.status === 'revoked'" :title="item.status === 'revoked' ? t('admin.invitations.linkRevokedTitle') : t('admin.invitations.copyLinkTitle')" :aria-label="t('admin.invitations.copyLink')" @click.stop="copyInviteLink(item)">
-              <Copy :size="15" />
-            </button>
-            <button v-if="item.status === 'pending'" type="button" class="btn-action" :title="t('admin.invitations.sendEmailTitle')" :aria-label="t('admin.invitations.sendEmail')" @click.stop="handleResend(item)">
-              <Mail :size="15" />
-            </button>
-            <button v-if="item.status === 'pending'" type="button" class="btn-action btn-action--delete" :title="t('admin.invitations.revokeTitle')" :aria-label="t('admin.invitations.revoke')" @click.stop="handleRevoke(item)">
-              <Ban :size="15" />
-            </button>
+            <IconActionButton
+              :icon="Copy"
+              :size="actionSize"
+              :disabled="item.status === 'revoked'"
+              :text="item.status === 'revoked' ? t('admin.invitations.linkRevokedTitle') : t('admin.invitations.copyLinkTitle')"
+              :aria-label="[t('admin.invitations.copyLink'), item.email].join(' ')"
+              @click="copyInviteLink(item)"
+            />
+            <template v-if="item.status === 'pending'">
+              <IconActionButton
+                :icon="Mail"
+                :size="actionSize"
+                :text="t('admin.invitations.sendEmailTitle')"
+                :aria-label="[t('admin.invitations.sendEmail'), item.email].join(' ')"
+                @click="handleResend(item)"
+              />
+              <IconActionButton
+                :icon="Ban"
+                variant="danger"
+                :size="actionSize"
+                :text="t('admin.invitations.revokeTitle')"
+                :aria-label="[t('admin.invitations.revoke'), item.email].join(' ')"
+                @click="handleRevoke(item)"
+              />
+            </template>
           </div>
         </template>
         </DataTable>
@@ -551,48 +476,6 @@ const openClearConfirm = async (scope) => {
     max-width: 100%;
     min-height: 38px;
     box-sizing: border-box;
-  }
-}
-
-.invitations-icon-btn-wrap {
-  display: inline-flex;
-}
-
-.invitations-toolbar-icon-btn {
-  display: inline-flex;
-  background-color: transparent;
-  border-radius: 1.5rem;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0;
-  border: none;
-
-  &:hover:not(:disabled) {
-    background-color: var(--color-hover-background);
-  }
-
-  &:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-
-  &--danger {
-    color: var(--bs-danger, #dc3545);
-
-    &:hover:not(:disabled) {
-      background-color: rgba(var(--bs-danger-rgb, 220, 53, 69), 0.08);
-    }
-  }
-
-  @media (width < $ui-bp-md) {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
   }
 }
 

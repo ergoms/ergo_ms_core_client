@@ -1,7 +1,5 @@
 <script setup>
 import {
-  Upload,
-  FileSpreadsheet,
   CheckCircle,
   XCircle,
   Loader2,
@@ -11,8 +9,11 @@ import {
   AlertCircle,
 } from '@lucide/vue'
 import SpinnerLoading from '@/components/SpinnerLoading.vue'
+import FormCard from '@/components/FormCard.vue'
+import FormField from '@/components/FormField.vue'
+import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import Breadcrumbs from '@/components/Breadcrumbs.vue'
-import { formatFileSize } from '@/js/utils/file-helpers.js'
+import AdminImportFile from '@/core/cms/adp/admin/AdminImportFile.vue'
 import { useImportUsers } from './js/useImportUsers.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 
@@ -26,12 +27,9 @@ const {
   downloadPasswords,
   downloadingPasswords,
   downloadingTemplate,
-  fileInput,
   getLogClass,
   getLogIcon,
   handleDownloadTemplate,
-  handleDragOver,
-  handleDrop,
   handleFileSelect,
   hasAdminAccess,
   importLogs,
@@ -51,7 +49,6 @@ const {
   selectedFile,
   sendWelcomeEmails,
   startImport,
-  triggerFileInput,
   welcomeEmailBody,
   welcomeEmailSubject,
   welcomePlaceholders,
@@ -157,53 +154,16 @@ const {
             </div>
           </div>
 
-          <div
-            class="iu-upload"
-            :class="{
-              'iu-upload--filled': selectedFile,
-              'iu-upload--disabled': isImporting,
-            }"
-            @click="triggerFileInput"
-            @dragover="handleDragOver"
-            @drop="handleDrop"
-          >
-            <input
-              ref="fileInput"
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              class="d-none"
-              @change="handleFileSelect"
-            />
-
-            <template v-if="!selectedFile">
-              <div class="iu-upload__icon-wrap">
-                <Upload :size="28" />
-              </div>
-              <p class="iu-upload__title">{{ t('admin.importUsers.dropTitle') }}</p>
-              <p class="iu-upload__hint">{{ t('admin.importUsers.dropHint') }}</p>
-            </template>
-
-            <template v-else>
-              <div class="iu-file-row">
-                <div class="iu-file-row__icon">
-                  <FileSpreadsheet :size="28" />
-                </div>
-                <div class="iu-file-row__info">
-                  <p class="iu-file-row__name">{{ selectedFile.name }}</p>
-                  <p class="iu-file-row__meta">{{ formatFileSize(selectedFile.size) }}</p>
-                </div>
-                <button
-                  type="button"
-                  class="btn-action btn-action--delete"
-                  :aria-label="t('admin.importUsers.removeFile')"
-                  :disabled="isImporting"
-                  @click.stop="removeFile"
-                >
-                  <XCircle :size="16" />
-                </button>
-              </div>
-            </template>
-          </div>
+          <AdminImportFile
+            :file="selectedFile"
+            :disabled="isImporting || downloadingPasswords"
+            accept=".xlsx,.xls,.csv"
+            :title="t('admin.importUsers.dropTitle')"
+            :hint="t('admin.importUsers.dropHint')"
+            :remove-label="t('admin.importUsers.removeFile')"
+            @select="handleFileSelect"
+            @remove="removeFile"
+          />
         </section>
 
         <section class="iu-section">
@@ -216,29 +176,47 @@ const {
             </div>
           </div>
 
-          <div class="iu-toggle-row">
-            <div class="iu-toggle-row__text">
-              <label class="iu-toggle-row__label" for="sendWelcomeEmails">
-                {{ t('admin.importUsers.welcomeToggle') }}
-              </label>
-              <span class="iu-toggle-row__hint">{{ t('admin.importUsers.welcomeToggleHint') }}</span>
-            </div>
-            <div class="form-check form-switch m-0 iu-toggle-row__switch">
-              <input
+          <FormCard>
+            <FormField
+              label-for="sendWelcomeEmails"
+              :label="t('admin.importUsers.welcomeToggle')"
+              :hint="t('admin.importUsers.welcomeToggleHint')"
+              :last="!sendWelcomeEmails"
+              align="center"
+            >
+              <ToggleSwitch
                 id="sendWelcomeEmails"
                 v-model="sendWelcomeEmails"
-                type="checkbox"
-                class="form-check-input"
-                role="switch"
+                :aria-label="t('admin.importUsers.welcomeToggle')"
                 :disabled="isImporting"
-                @change="persistWelcomeEmailSettings"
+                @update:model-value="persistWelcomeEmailSettings"
               />
-            </div>
-          </div>
-
-          <div v-if="sendWelcomeEmails" class="iu-email-settings">
-            <div class="iu-email-settings__head">
-              <h3 class="iu-section__title mb-0">{{ t('admin.importUsers.welcomeTextTitle') }}</h3>
+            </FormField>
+            <template v-if="sendWelcomeEmails">
+              <FormField label-for="welcomeEmailSubject" :label="t('admin.importUsers.emailSubject')">
+                <input
+                  id="welcomeEmailSubject"
+                  v-model="welcomeEmailSubject"
+                  type="text"
+                  class="form-control"
+                  maxlength="200"
+                  :disabled="isImporting"
+                  @input="persistWelcomeEmailSettings"
+                />
+              </FormField>
+              <FormField label-for="welcomeEmailBody" :label="t('admin.importUsers.emailBody')" last>
+                <textarea
+                  id="welcomeEmailBody"
+                  v-model="welcomeEmailBody"
+                  class="form-control iu-email-settings__textarea"
+                  rows="8"
+                  maxlength="5000"
+                  :disabled="isImporting"
+                  @input="persistWelcomeEmailSettings"
+                />
+              </FormField>
+            </template>
+            <template v-if="sendWelcomeEmails" #footer>
               <button
                 type="button"
                 class="ui-btn ui-btn--secondary"
@@ -247,50 +225,24 @@ const {
               >
                 {{ t('admin.importUsers.resetTemplate') }}
               </button>
-            </div>
+            </template>
+          </FormCard>
 
-            <div>
-              <label class="form-label" for="welcomeEmailSubject">{{ t('admin.importUsers.emailSubject') }}</label>
-              <input
-                id="welcomeEmailSubject"
-                v-model="welcomeEmailSubject"
-                type="text"
-                class="form-control"
-                maxlength="200"
-                :disabled="isImporting"
-                @input="persistWelcomeEmailSettings"
-              />
-            </div>
-
-            <div>
-              <label class="form-label" for="welcomeEmailBody">{{ t('admin.importUsers.emailBody') }}</label>
-              <textarea
-                id="welcomeEmailBody"
-                v-model="welcomeEmailBody"
-                class="form-control iu-email-settings__textarea"
-                rows="8"
-                maxlength="5000"
-                :disabled="isImporting"
-                @input="persistWelcomeEmailSettings"
-              />
-            </div>
-
-            <p v-if="welcomePlaceholders.length" class="iu-placeholders mb-0">
-              <span class="iu-placeholders__label">{{ t('admin.importUsers.placeholders') }}</span>
-              <code
-                v-for="placeholder in welcomePlaceholders"
-                :key="placeholder.key"
-                class="iu-placeholders__token"
-              >{{ '{' + placeholder.key + '}' }}</code>
-            </p>
-          </div>
+          <p v-if="sendWelcomeEmails && welcomePlaceholders.length" class="iu-placeholders mb-0">
+            <span class="iu-placeholders__label">{{ t('admin.importUsers.placeholders') }}</span>
+            <code
+              v-for="placeholder in welcomePlaceholders"
+              :key="placeholder.key"
+              class="iu-placeholders__token"
+            >{{ '{' + placeholder.key + '}' }}</code>
+          </p>
         </section>
 
         <div class="iu-actions">
           <button
             type="button"
             class="ui-btn ui-btn--primary"
-            :disabled="!selectedFile || isImporting"
+            :disabled="!selectedFile || isImporting || downloadingPasswords"
             @click="startImport"
           >
             <Loader2 v-if="isImporting" :size="16" class="iu-spinner" aria-hidden="true" />
@@ -347,6 +299,7 @@ const {
               <span class="iu-alert__title">
                 {{ importResults.success ? t('admin.importUsers.resultSuccess') : t('admin.importUsers.resultError') }}
               </span>
+              <p v-if="!importResults.success" role="alert" class="mb-1">{{ importResults.errors[0] }}</p>
               <ul class="iu-result-list mb-0">
                 <li>{{ t('admin.importUsers.resultCreated') }} <strong>{{ importResults.created }}</strong></li>
                 <li>{{ t('admin.importUsers.resultSkipped') }} <strong>{{ importResults.skipped }}</strong></li>

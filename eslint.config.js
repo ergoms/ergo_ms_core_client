@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { accessibilityRules } from './scripts/accessibilityRules.js'
 
 const clientRoot = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(clientRoot, '../..')
@@ -73,22 +74,7 @@ export default defineConfig({
       files: block.files ?? vueFiles,
     })),
 
-    {
-      name: 'app/a11y-overrides',
-      files: vueFiles,
-      rules: {
-        'vuejs-accessibility/label-has-for': 'warn',
-        'vuejs-accessibility/form-control-has-label': 'warn',
-        'vuejs-accessibility/mouse-events-have-key-events': 'warn',
-        'vuejs-accessibility/click-events-have-key-events': 'warn',
-        'vuejs-accessibility/interactive-supports-focus': 'warn',
-        'vuejs-accessibility/no-static-element-interactions': 'warn',
-        'vuejs-accessibility/alt-text': 'error',
-        'vuejs-accessibility/anchor-has-content': 'error',
-        'vuejs-accessibility/heading-has-content': 'error',
-        'vuejs-accessibility/no-redundant-roles': 'error',
-      },
-    },
+    ...accessibilityRules,
     {
       name: 'app/vue-name-overrides',
       files: vueFiles,

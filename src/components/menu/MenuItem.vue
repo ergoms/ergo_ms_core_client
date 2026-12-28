@@ -16,6 +16,7 @@
 -->
 
 <script setup>
+import StretchedButton from '@/components/StretchedButton.vue'
 import { ChevronRight, Dot } from '@lucide/vue'
 import { computed, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -162,7 +163,9 @@ const itemIconName = computed(() =>
 
 <template>
   <li class="menu-item" :class="{ 'menu-item--group': isGroup }">
-    <div class="menu-item__content nav-btn" :class="{ 'menu-item--active': isActive || isGroupActive }" :data-menu-level="level" @pointerenter="prefetchItemRoute" @focusin="prefetchItemRoute" @click="handleClick">
+    <div class="menu-item__content nav-btn" :class="{ 'menu-item--active': isActive || isGroupActive }" :data-menu-level="level" @pointerenter="prefetchItemRoute">
+      <StretchedButton :label="displayTitle" :aria-expanded="isGroup ? isOpen : undefined"
+        @focus="prefetchItemRoute" @click="handleClick" />
       <div class="menu-item__label">
         <div class="menu-item__icon icon-flex">
           <LucideIcon v-if="itemIconName" :name="itemIconName" :size="iconSizes.item"/>

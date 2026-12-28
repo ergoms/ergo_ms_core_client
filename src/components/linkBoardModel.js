@@ -163,7 +163,7 @@ export function cycleLevel(current) {
 export function formatCount(n, forms, locale = 'ru') {
   const count = Math.abs(Number(n) || 0)
   const lang = String(locale || 'ru').slice(0, 2)
-  let template = forms.many
+  let template
   if (lang === 'en') {
     template = count === 1 ? forms.one : forms.many
   } else if (lang === 'fr') {

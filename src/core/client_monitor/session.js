@@ -50,7 +50,7 @@ export function buildSessionMeta() {
     typeof window !== 'undefined'
       ? `${window.innerWidth || 0}x${window.innerHeight || 0}`
       : ''
-  let timezone = ''
+  let timezone
   try {
     timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
   } catch {

@@ -22,8 +22,8 @@
       />
     </svg>
     <div class="link-board-canvas__left" @scroll="scheduleDraw">
-      <article
-        v-for="item in leftItems"
+      <button
+        v-for="item in leftItems" type="button" :aria-pressed="isLeftOpen(item.id)"
         :key="item.id"
         :ref="(el) => setLeftEl(item.id, el)"
         class="link-board-card"
@@ -35,6 +35,7 @@
           'link-board-card--compact': item.compact,
         }"
         @pointerenter="onEnter('left', item.id)"
+        @focus="onEnter('left', item.id)" @blur="onLeave"
         @pointerleave="onLeave"
         @click="onToggle('left', item.id)"
       >
@@ -45,7 +46,7 @@
           </div>
           <p class="link-board-card__title">{{ item.title }}</p>
         </slot>
-      </article>
+      </button>
     </div>
     <div class="link-board-canvas__right" @scroll="scheduleDraw">
       <template v-for="group in orderedGroups" :key="group.id">
@@ -342,6 +343,9 @@ onBeforeUnmount(() => {
 }
 
 .link-board-card {
+  width: 100%;
+  color: inherit;
+  text-align: left;
   padding: 0.5rem 0.65rem;
   border: 0.5px solid var(--ui-border);
   border-radius: 0.5rem;

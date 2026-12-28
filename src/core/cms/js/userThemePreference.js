@@ -85,7 +85,7 @@ async function postPreference(endpoint, body, fallbackError) {
     if (e instanceof Error && !e.response) {
       throw e
     }
-    throw new Error(apiErrorMessage(e, fallbackError))
+    throw new Error(apiErrorMessage(e, fallbackError), { cause: e })
   }
 }
 

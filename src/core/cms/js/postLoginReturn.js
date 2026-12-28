@@ -79,7 +79,7 @@ export function clearPostLoginReturnPath() {
  * @returns {string|null}
  */
 export function consumePostLoginReturnPath() {
-  let raw = null
+  let raw
   try {
     raw = Cookies.get(COOKIE_NAME) || null
   } catch {

@@ -1,8 +1,8 @@
 <template>
-    <div class="select-box" ref="rootEl" v-csp-style="rootCssVars" v-bind="$attrs">
+    <div class="select-box" ref="rootEl" @focusout="onFocusOut" v-csp-style="rootCssVars" v-bind="$attrs">
         <label v-if="label" class="form-label mb-1" :for="triggerId">{{ label }}</label>
-        <div class="dropdown" :class="{ 'is-open': isOpen }" @mouseenter="onHoverZoneEnter" @mouseleave="onHoverZoneLeave">
-            <button :id="triggerId" class="btn btn-light w-100 d-flex align-items-center justify-content-between select-trigger" :class="{ 'select-trigger--open': isOpen, 'select-trigger--open-up': isOpen && menuOpensUpward, }" type="button" :disabled="disabled" :aria-label="triggerAriaLabel" :aria-expanded="isOpen" :aria-controls="listboxId" aria-haspopup="listbox" @click="toggle" @blur="$emit('blur')">
+        <div class="dropdown" :class="{ 'is-open': isOpen }" @pointerenter="onHoverZoneEnter" @pointerleave="onHoverZoneLeave">
+            <button ref="triggerEl" :id="triggerId" @keydown="onListKeydown" class="btn btn-light w-100 d-flex align-items-center justify-content-between select-trigger" :class="{ 'select-trigger--open': isOpen, 'select-trigger--open-up': isOpen && menuOpensUpward, }" type="button" :disabled="disabled" :aria-label="triggerAriaLabel" :aria-expanded="isOpen" :aria-controls="listboxId" aria-haspopup="listbox" @click="toggle" @blur="$emit('blur')">
                 <span class="select-trigger-slot d-flex align-items-center flex-grow-1" :class="{ 'me-2': !hideChevron }">
                     <slot name="selected" :option="selectedOption" :label="currentLabel">
                         <span class="value-text">{{ currentLabel }}</span>
@@ -10,87 +10,35 @@
                 </span>
                 <span v-if="!hideChevron" class="d-inline-flex align-items-center select-trigger-chevron" :class="{ 'select-trigger-chevron--open': isOpen }" aria-hidden="true"><LucideIcon name="ChevronDown" class="icon-center" /></span>
             </button>
-                <Transition name="select-box-side" :css="placement === 'right'">
-                <div v-if="isOpen" ref="menuAnchorEl" class="dropdown-menu show" :popover="menuTopLayer ? 'manual' : undefined" :class="{ 'dropdown-menu--top-layer': menuTopLayer, 'dropdown-menu--up': menuOpensUpward, 'dropdown-menu--side': placement === 'right', 'dropdown-menu--align-center': placement === 'right' && placementAlign === 'center', 'select-box-menu--uniform-font': uniformDropdownListFont, [dropdownMenuClass]: Boolean(dropdownMenuClass), }" v-csp-style="menuStyle" role="listbox" :id="listboxId" :aria-labelledby="triggerId" @mouseenter="onHoverZoneEnter" @mouseleave="onHoverZoneLeave">
-                        <SearchInput v-if="searchable" ref="searchInputEl" v-model="searchQuery" class="select-box-search" layout="fill" :show-icon="false" :clearable="true" :placeholder="resolvedSearchPlaceholder"/>
-                        <template v-if="!virtualized">
-                            <ul ref="listContainerRef" class="dropdown-menu-list" role="presentation" @scroll="onListScroll">
-                                <li v-if="includeAllOption && !hasActiveSearch">
-                                    <a class="dropdown-item" :class="{ active: multiple ? (modelValue?.length === 0) : isSelected(null) }" href="#" @click.prevent="choose(null)">{{ resolvedAllLabel }}</a>
-                                </li>
-                                <li v-if="!hasListContent">
-                                    <span class="dropdown-item dropdown-item--empty" role="status">{{ t('components.selectBox.nothingFound') }}</span>
-                                </li>
-                                <li v-for="opt in filteredOptions" :key="opt.key">
-                                    <a class="dropdown-item multi-line" :class="{ active: isSelected(opt.value) }" href="#" v-csp-style="getDropdownItemStyle(opt)" @click.prevent="choose(opt.value)">
-                                        <slot name="option" :option="opt.raw" :label="opt.label" :value="opt.value" :active="isSelected(opt.value)" :depth="getOptionDepth(opt.raw)">
-                                            <div v-if="multiple && showCheckboxesWhenMultiple" class="select-box-option-row">
-                                                <input type="checkbox" :checked="isSelected(opt.value)" class="form-check-input select-box-option-checkbox" @change="() => {}" />
-                                                <span class="select-box-option-label">
-                                                    <template v-if="hasNestedLayout(opt)">
-                                                        <span class="select-box-nested-option" :title="getOptionTitle(opt)">
-                                                            <span v-if="getSecondaryLabel(opt.raw)" class="select-box-nested-option__secondary">{{ getSecondaryLabel(opt.raw) }}</span>
-                                                            <span class="select-box-nested-option__primary">{{ opt.label }}</span>
-                                                        </span>
-                                                    </template>
-                                                    <template v-else>{{ opt.label }}</template>
-                                                </span>
-                                            </div>
-                                            <template v-else-if="hasNestedLayout(opt)">
-                                                <span class="select-box-nested-option" :title="getOptionTitle(opt)">
-                                                    <span v-if="getSecondaryLabel(opt.raw)" class="select-box-nested-option__secondary">{{ getSecondaryLabel(opt.raw) }}</span>
-                                                    <span class="select-box-nested-option__primary">{{ opt.label }}</span>
-                                                </span>
-                                            </template>
-                                            <span v-else>{{ opt.label }}</span>
-                                        </slot>
-                                    </a>
-                                </li>
-                            </ul>
-                        </template>
-                        <template v-else>
-                            <ul v-if="!hasListContent" class="dropdown-menu-list" role="presentation">
-                                <li>
-                                    <span class="dropdown-item dropdown-item--empty" role="status">{{ t('components.selectBox.nothingFound') }}</span>
-                                </li>
-                            </ul>
-                            <div v-else class="dropdown-menu-list-virtual-wrap">
-                                <div ref="listContainerRef" class="dropdown-menu-list virtual-list-container" @scroll="onListScroll">
-                                    <div class="virtual-list-spacer" v-csp-style="virtualSpacerStyle">
-                                        <div class="virtual-list-inner" v-csp-style="virtualInnerStyle">
-                                            <template v-for="opt in visibleOptions" :key="opt.key">
-                                                <a v-if="opt.key === '__all__'" class="dropdown-item" :class="{ active: multiple ? (modelValue?.length === 0) : isSelected(null) }" href="#" v-csp-style="virtualItemStyle" @click.prevent="choose(null)">{{ opt.label }}</a>
-                                                <a v-else class="dropdown-item multi-line" :class="{ active: isSelected(opt.value) }" href="#" v-csp-style="virtualItemStyleFor(opt)" @click.prevent="choose(opt.value)">
-                                                    <slot name="option" :option="opt.raw" :label="opt.label" :value="opt.value" :active="isSelected(opt.value)" :depth="getOptionDepth(opt.raw)">
-                                                        <div v-if="multiple && showCheckboxesWhenMultiple" class="select-box-option-row">
-                                                            <input type="checkbox" :checked="isSelected(opt.value)" class="form-check-input select-box-option-checkbox" @change="() => {}" />
-                                                            <span class="select-box-option-label">
-                                                                <template v-if="hasNestedLayout(opt)">
-                                                                    <span class="select-box-nested-option" :title="getOptionTitle(opt)">
-                                                                        <span v-if="getSecondaryLabel(opt.raw)" class="select-box-nested-option__secondary">{{ getSecondaryLabel(opt.raw) }}</span>
-                                                                        <span class="select-box-nested-option__primary">{{ opt.label }}</span>
-                                                                    </span>
-                                                                </template>
-                                                                <template v-else>{{ opt.label }}</template>
-                                                            </span>
-                                                        </div>
-                                                        <template v-else-if="hasNestedLayout(opt)">
-                                                            <span class="select-box-nested-option" :title="getOptionTitle(opt)">
-                                                                <span v-if="getSecondaryLabel(opt.raw)" class="select-box-nested-option__secondary">{{ getSecondaryLabel(opt.raw) }}</span>
-                                                                <span class="select-box-nested-option__primary">{{ opt.label }}</span>
-                                                            </span>
-                                                        </template>
-                                                        <span v-else>{{ opt.label }}</span>
-                                                    </slot>
-                                                </a>
-                                            </template>
-                                        </div>
-                                    </div>
-                                </div>
+            <Transition name="select-box-side" :css="placement === 'right'">
+                <div v-if="isOpen" ref="menuAnchorEl" class="dropdown-menu show" :popover="menuTopLayer ? 'manual' : undefined" :class="{ 'dropdown-menu--top-layer': menuTopLayer, 'dropdown-menu--up': menuOpensUpward, 'dropdown-menu--side': placement === 'right', 'dropdown-menu--align-center': placement === 'right' && placementAlign === 'center', 'select-box-menu--uniform-font': uniformDropdownListFont, [dropdownMenuClass]: Boolean(dropdownMenuClass), }" v-csp-style="menuStyle">
+                    <SearchInput v-if="searchable" ref="searchInputEl" v-model="searchQuery" class="select-box-search" layout="fill" :placeholder="resolvedSearchPlaceholder" @keydown="onListKeydown"/>
+                    <span v-if="!listOptions.length" class="dropdown-item dropdown-item--empty" role="status">{{ t('components.selectBox.nothingFound') }}</span>
+                    <div :id="listboxId" ref="listContainerRef" class="dropdown-menu-list" :class="{ 'virtual-list-container': virtualized }"
+                        role="listbox" :aria-labelledby="triggerId" :aria-multiselectable="multiple" @scroll="onListScroll">
+                        <div :class="{ 'virtual-list-spacer': virtualized }" v-csp-style="virtualized ? virtualSpacerStyle : undefined">
+                            <div :class="{ 'virtual-list-inner': virtualized }" v-csp-style="virtualized ? virtualInnerStyle : undefined">
+                                <button v-for="opt in visibleOptions" :key="opt.key" type="button" class="dropdown-item"
+                                    :class="{ active: opt.selected, 'multi-line': !opt.all }" v-csp-style="getDropdownItemStyle(opt)"
+                                    role="option" :aria-selected="opt.selected" :aria-posinset="opt.index + 1" :aria-setsize="listOptions.length"
+                                    tabindex="-1" @click="choose(opt.value)" @keydown="onListKeydown($event, opt.index)">
+                                    <template v-if="opt.all">{{ opt.label }}</template>
+                                    <slot v-else name="option" :option="opt.raw" :label="opt.label" :value="opt.value" :active="opt.selected" :depth="getOptionDepth(opt.raw)">
+                                        <span :class="{ 'select-box-option-row': showChecks }">
+                                            <SelectOptionMark v-if="showChecks" class="select-box-option-checkbox" :checked="opt.selected"/>
+                                            <span v-if="hasNestedLayout(opt)" class="select-box-nested-option" :title="getOptionTitle(opt)">
+                                                <span v-if="getSecondaryLabel(opt.raw)" class="select-box-nested-option__secondary">{{ getSecondaryLabel(opt.raw) }}</span>
+                                                <span class="select-box-nested-option__primary">{{ opt.label }}</span>
+                                            </span>
+                                            <span v-else class="select-box-option-label">{{ opt.label }}</span>
+                                        </span>
+                                    </slot>
+                                </button>
                             </div>
-                        </template>
+                        </div>
+                    </div>
                 </div>
-                </Transition>
+            </Transition>
         </div>
     </div>
 </template>
@@ -99,14 +47,14 @@
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick, useId } from 'vue'
 import LucideIcon from '@/components/LucideIcon.vue'
 import SearchInput from '@/components/SearchInput.vue'
+import SelectOptionMark from '@/components/SelectOptionMark.vue'
+import { nextOptionIndex, normalizeSelectOptions, selectionLabel, toggleSelection, valuesAreEqual } from '@/js/utils/selectOptions.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { useSelectBoxMenuPosition } from '@/composables/useSelectBoxMenuPosition.js'
 
 defineOptions({ inheritAttrs: false })
 
 const { t } = useAppI18n()
-
-const NULL_VALUE = 'null'
 
 const props = defineProps({
     modelValue: { type: [String, Number, Boolean, Object, Array, null], default: null },
@@ -224,29 +172,15 @@ function getOptionTitle(opt) {
 
 function getDropdownItemStyle(opt) {
     const depth = getOptionDepth(opt.raw)
-    if (depth <= 0 || props.optionIndentPerLevel <= 0) return undefined
-    return {
-        paddingLeft: `calc(var(--select-box-item-padding-x) + ${depth * props.optionIndentPerLevel}rem)`,
+    const style = props.virtualized ? { minHeight: props.itemHeight + 'px' } : {}
+    if (depth > 0 && props.optionIndentPerLevel > 0) {
+        style.paddingLeft = 'calc(var(--select-box-item-padding-x) + ' + depth * props.optionIndentPerLevel + 'rem)'
     }
+    return style
 }
 
-function toKey(value) {
-    if (value === null || value === undefined) return NULL_VALUE
-    const type = typeof value
-    if (type === 'object') return `${type}:${JSON.stringify(value)}`
-    return `${type}:${String(value)}`
-}
-
-const normalizedOptions = computed(() => {
-    const result = []
-    for (const raw of props.options) {
-        const isObject = typeof raw === 'object' && raw !== null
-        const value = isObject ? raw[props.valueKey] : raw
-        const label = isObject ? (raw[props.labelKey] ?? String(value ?? '')) : String(raw ?? '')
-        result.push({ key: toKey(value), value, label, raw })
-    }
-    return result
-})
+const normalizedOptions = computed(() => normalizeSelectOptions(props.options, props.valueKey, props.labelKey))
+const showChecks = computed(() => props.multiple && props.showCheckboxesWhenMultiple)
 
 function matchesFirstLetters(label, query) {
     const words = (label || '').split(/[\s-]+/).filter(Boolean)
@@ -275,33 +209,15 @@ const filteredOptions = computed(() => {
     if (!props.searchable || !searchQuery.value.trim() || !props.filterLocalOptions) {
         return normalizedOptions.value
     }
-    const q = searchQuery.value.trim()
-    const qLower = q.toLowerCase()
-    if (props.searchByFirstLetters) {
-        return normalizedOptions.value.filter(opt => {
-            const label = opt.label ?? ''
-            const labelLower = label.toLowerCase()
-            const extraLower = getSearchExtraText(opt).toLowerCase()
-            return (
-                matchesFirstLetters(label, q)
-                || labelLower.includes(qLower)
-                || (extraLower && extraLower.includes(qLower))
-            )
-        })
-    }
-    return normalizedOptions.value.filter((opt) => {
-        const labelLower = (opt.label ?? '').toLowerCase()
-        if (labelLower.includes(qLower)) return true
-        const extraLower = getSearchExtraText(opt).toLowerCase()
-        return Boolean(extraLower && extraLower.includes(qLower))
-    })
+    const query = searchQuery.value.trim().toLowerCase()
+    return normalizedOptions.value.filter((opt) =>
+        opt.label.toLowerCase().includes(query)
+        || getSearchExtraText(opt).toLowerCase().includes(query)
+        || (props.searchByFirstLetters && matchesFirstLetters(opt.label, query)),
+    )
 })
 
-const hasListContent = computed(() => {
-    if (props.includeAllOption && !hasActiveSearch.value) return true
-    return filteredOptions.value.length > 0
-})
-
+const triggerEl = ref(null)
 const isOpen = ref(false)
 const rootEl = ref(null)
 const menuAnchorEl = ref(null)
@@ -333,18 +249,20 @@ function scheduleHoverClose() {
     }, props.hoverCloseDelay)
 }
 
-function onHoverZoneEnter() {
+function onHoverZoneEnter(event) {
+    if (event.pointerType === 'touch') return
     if (!props.openOnHover || props.disabled) return
     clearHoverCloseTimer()
     open()
 }
 
-function onHoverZoneLeave() {
+function onHoverZoneLeave(event) {
+    if (event.pointerType === 'touch') return
     if (!props.openOnHover) return
     scheduleHoverClose()
 }
 
-function open() {
+function open(focusIndex = null) {
     if (props.disabled || isOpen.value) return
     isOpen.value = true
     // Иначе document click того же жеста закрывает меню (Яндекс.Браузер, searchable).
@@ -353,7 +271,10 @@ function open() {
         updateMenuPosition()
         requestAnimationFrame(() => {
             updateMenuPosition()
-            if (props.searchable) {
+            if (!isOpen.value) return
+            if (focusIndex !== null) {
+                focusOption(focusIndex)
+            } else if (props.searchable) {
                 searchInputEl.value?.focus({ preventScroll: true })
             }
             requestAnimationFrame(() => {
@@ -373,10 +294,49 @@ function open() {
     }
 }
 
-function toggle() {
+function toggle(event) {
     if (props.disabled) return
     if (isOpen.value) close()
-    else open()
+    else if (event.detail === 0 && !props.searchable) {
+        open(Math.max(0, listOptions.value.findIndex((opt) => isSelected(opt.value))))
+    } else open()
+}
+
+function onFocusOut(event) {
+    if (isOpen.value && event.relatedTarget && !rootEl.value?.contains(event.relatedTarget)) close()
+}
+
+async function focusOption(index) {
+    const list = listContainerRef.value
+    if (!list || !listOptions.value[index]) return
+    if (props.virtualized) {
+        const top = index * props.itemHeight
+        if (top < list.scrollTop) list.scrollTop = top
+        else if (top + props.itemHeight > list.scrollTop + list.clientHeight) {
+            list.scrollTop = top + props.itemHeight - list.clientHeight
+        }
+        updateVisibleRange()
+        await nextTick()
+    }
+    list.querySelector('[aria-posinset="' + (index + 1) + '"]')?.focus()
+}
+
+function onListKeydown(event, current = -1) {
+    if (props.disabled || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'Escape' && isOpen.value) {
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+        triggerEl.value?.focus()
+        return
+    }
+    if (event.target.tagName === 'INPUT' && !['ArrowDown', 'ArrowUp'].includes(event.key)) return
+    const index = nextOptionIndex(event.key, current, listOptions.value.length)
+    if (index === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (isOpen.value) focusOption(index)
+    else open(index)
 }
 
 function close() {
@@ -397,25 +357,16 @@ function coerce(val) {
 }
 
 function choose(value) {
-    if (props.multiple && Array.isArray(props.modelValue)) {
-        if (value === null || value === undefined) {
-            emit('update:modelValue', [])
-            emit('change', [])
-            return
-        }
-        const v = coerce(value)
-        const arr = [...props.modelValue]
-        const idx = arr.findIndex((item) => valuesAreEqual(item, v))
-        if (idx >= 0) arr.splice(idx, 1)
-        else arr.push(v)
-        emit('update:modelValue', arr)
-        emit('change', arr)
-        return
+    if (props.disabled) return
+    const next = props.multiple
+        ? (value == null ? [] : toggleSelection(props.modelValue, coerce(value)))
+        : coerce(value)
+    emit('update:modelValue', next)
+    emit('change', next)
+    if (!props.multiple) {
+        close()
+        triggerEl.value?.focus({ preventScroll: true })
     }
-    const v = coerce(value)
-    emit('update:modelValue', v)
-    emit('change', v)
-    close()
 }
 
 const resolvedAllLabel = computed(
@@ -431,16 +382,7 @@ const rawCurrentLabel = computed(() => {
         if (props.multipleLabelFormat === 'count' && props.modelValue.length > 1) {
             return t('components.selectBox.selectedCount', { count: props.modelValue.length })
         }
-        if (props.multipleLabelFormat === 'count' && props.modelValue.length === 1) {
-            const val = props.modelValue[0]
-            const found = normalizedOptions.value.find((o) => valuesAreEqual(o.value, val))
-            return found ? found.label : String(val)
-        }
-        const labels = props.modelValue.map((val) => {
-            const found = normalizedOptions.value.find((o) => valuesAreEqual(o.value, val))
-            return found ? found.label : String(val)
-        })
-        return labels.join(', ')
+        return selectionLabel(normalizedOptions.value, props.modelValue, true)
     }
     if (props.modelValue === null || props.modelValue === undefined || props.modelValue === '') {
         return resolvedAllLabel.value
@@ -467,16 +409,6 @@ const selectedOption = computed(() => {
     return found ? found.raw : null
 })
 
-function valuesAreEqual(a, b) {
-    const aNil = a === null || a === undefined || a === ''
-    const bNil = b === null || b === undefined || b === ''
-    if (aNil || bNil) return aNil && bNil
-    if (typeof a === 'object' || typeof b === 'object') {
-        try { return JSON.stringify(a) === JSON.stringify(b) } catch { return false }
-    }
-    return String(a) === String(b)
-}
-
 function isSelected(val) {
     if (props.multiple && Array.isArray(props.modelValue)) {
         return props.modelValue.some((item) => valuesAreEqual(item, val))
@@ -499,21 +431,18 @@ function handleClickOutside(e) {
 }
 
 const listContainerRef = ref(null)
-const listScrollTop = ref(0)
-const listViewportHeight = ref(260)
 const startIndex = ref(0)
 const endIndex = ref(0)
 
-const effectiveOptionsForVirtual = computed(() => {
-    if (!props.virtualized) return []
+const listOptions = computed(() => {
     const list = filteredOptions.value
     if (props.includeAllOption && !hasActiveSearch.value) {
-        return [{ key: '__all__', value: null, label: resolvedAllLabel.value, raw: null }, ...list]
+        return [{ key: '__all__', all: true, value: null, label: resolvedAllLabel.value, raw: null }, ...list]
     }
     return list
 })
 
-const totalHeight = computed(() => (props.virtualized ? effectiveOptionsForVirtual.value.length * props.itemHeight : 0))
+const totalHeight = computed(() => (props.virtualized ? listOptions.value.length * props.itemHeight : 0))
 const virtualSpacerStyle = computed(() => ({
     height: `${totalHeight.value}px`,
     position: 'relative',
@@ -525,31 +454,23 @@ const virtualInnerStyle = computed(() => ({
     right: 0,
     transform: `translateY(${virtualOffsetY.value}px)`,
 }))
-const virtualItemStyle = computed(() => ({
-    minHeight: `${props.itemHeight}px`,
-}))
-function virtualItemStyleFor(opt) {
-    return {
-        ...virtualItemStyle.value,
-        ...getDropdownItemStyle(opt),
-    }
-}
 const visibleOptions = computed(() => {
-    if (!props.virtualized) return filteredOptions.value
-    const list = effectiveOptionsForVirtual.value
-    const start = Math.max(0, startIndex.value)
-    const end = Math.min(list.length, endIndex.value)
-    return list.slice(start, end)
+    const start = props.virtualized ? startIndex.value : 0
+    const list = listOptions.value
+    const visible = props.virtualized ? list.slice(start, endIndex.value) : list
+    return visible.map((opt, index) => ({
+        ...opt,
+        index: start + index,
+        selected: opt.all && props.multiple ? !props.modelValue?.length : isSelected(opt.value),
+    }))
 })
 const virtualOffsetY = computed(() => (props.virtualized ? startIndex.value * props.itemHeight : 0))
 
 function updateVisibleRange() {
     if (!props.virtualized || !listContainerRef.value) return
     const el = listContainerRef.value
-    listViewportHeight.value = el.clientHeight
     const scrollTop = el.scrollTop
-    listScrollTop.value = scrollTop
-    const count = effectiveOptionsForVirtual.value.length
+    const count = listOptions.value.length
     const start = Math.max(0, Math.floor(scrollTop / props.itemHeight) - props.overscan)
     const end = Math.min(count, Math.ceil((scrollTop + el.clientHeight) / props.itemHeight) + props.overscan)
     startIndex.value = start
@@ -578,7 +499,9 @@ onBeforeUnmount(() => {
     document.removeEventListener('click', handleClickOutside, true)
 })
 
-watch([() => (props.virtualized ? effectiveOptionsForVirtual.value.length : filteredOptions.value.length), isOpen], () => {
+watch(() => props.disabled, (disabled) => { if (disabled) close() })
+
+watch([() => listOptions.value.length, isOpen], () => {
     loadMoreEmittedForBatch = false
     nextTick(() => {
         if (props.virtualized && isOpen.value) {

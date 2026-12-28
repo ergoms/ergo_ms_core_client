@@ -62,16 +62,22 @@ async function onExtraClick(event, entry) {
 </script>
 
 <template>
-  <span v-for="entry in extras" :key="entry.id" class="menu-item__trailing-extra" @click="onExtraClick($event, entry)">
+  <button type="button" :aria-label="entry.title || item.name" v-for="entry in extras" :key="entry.id" class="menu-item__trailing-extra" @click="onExtraClick($event, entry)">
     <component :is="entry.component" v-if="entry.component" />
     <HoverTooltip v-else :text="entry.title" wrap>
       <MenuTrailingBadge :count="entry.count" :title="entry.title" />
     </HoverTooltip>
-  </span>
+  </button>
 </template>
 
 <style scoped>
 .menu-item__trailing-extra {
+  position: relative;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;

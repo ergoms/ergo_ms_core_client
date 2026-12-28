@@ -2,17 +2,8 @@ import { tGlobal } from '@/i18n/index.js'
 import { validatePasswordValue } from '@/js/passwordPolicy.js'
 
 export const validateFieldValue = (value, name) => {
-  let error = null
-
-  if (value && value.trim()) {
-    error = null
-  } else if (value && !value.trim()) {
-    error = tGlobal('auth.validation.whitespaceOnly', { name })
-  } else {
-    error = tGlobal('auth.validation.required', { name })
-  }
-
-  return error
+  if (!value) return tGlobal('auth.validation.required', { name })
+  return value.trim() ? null : tGlobal('auth.validation.whitespaceOnly', { name })
 }
 
 export const validateFieldsOnEquality = (firstField, secondField, error) => {

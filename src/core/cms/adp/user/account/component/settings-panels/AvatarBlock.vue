@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
           <SpinnerLoading color="primary" variant="button" />
         </template>
       </ImageHoverFrame>
-      <input ref="fileInputRef" type="file" class="visually-hidden" accept="image/png,image/jpeg,image/jpg,image/gif,image/webp" @change="handleAvatarFileChange"/>
+      <input ref="fileInputRef" type="file" :aria-label="uploadAvatarLabel" class="visually-hidden" accept="image/png,image/jpeg,image/jpg,image/gif,image/webp" @change="handleAvatarFileChange"/>
     </div>
     <p class="avatar-block__hint">
       {{ t('settings.profile.photoHint', { size: MAX_AVATAR_SIZE_MB }) }}

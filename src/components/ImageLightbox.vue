@@ -13,7 +13,7 @@
     :modal-aria-label="t('components.imageLightbox.image')"
     @close="emit('close')"
   >
-    <div class="image-lightbox" @click.self="emit('close')">
+    <div class="image-lightbox" role="presentation" @click.self="emit('close')">
       <div class="image-lightbox__toolbar" @click.stop>
         <div class="image-lightbox__actions">
           <HoverTooltip :text="t('components.imageLightbox.download')" wrap>
@@ -62,6 +62,7 @@
 
       <div
         ref="stageRef"
+        role="presentation"
         class="image-lightbox__stage"
         :class="{ 'image-lightbox__stage--zoomed': isZoomed }"
         @click.self="onStageClick"

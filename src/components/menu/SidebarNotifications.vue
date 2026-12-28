@@ -77,11 +77,10 @@ function focusItemAt(index) {
   const items = getItemElements()
   if (!items.length) return
   const next = Math.max(0, Math.min(items.length - 1, index))
-  items.forEach((el, i) => {
-    el.tabIndex = i === next ? 0 : -1
-  })
   const target = items[next]
-  target.focus()
+  const trigger = target.querySelector('[data-notification-trigger]')
+  if (trigger) trigger.focus()
+  else target.focus()
   target.scrollIntoView({ block: 'nearest' })
 }
 
@@ -143,9 +142,10 @@ watch(isOpen, async (open) => {
   }
 
   bindPanelKeys()
-  await loadSidebar()
   await nextTick()
+  if (!isOpen.value) return
   panelRef.value?.focus?.()
+  await loadSidebar()
 })
 
 function clearAllHoverTimers() {
@@ -177,27 +177,16 @@ function onItemHoverEnd(item) {
   clearHoverTimer(item.id)
 }
 
-function handleToggle() {
-  toggleDropdown()
-  if (isOpen.value) {
-    loadSidebar()
-  }
-}
-
 function goToFullList() {
   closeAndFocusTrigger()
   router.push({ name: 'UserNotifications' })
-}
-
-async function onHideSidebar(id) {
-  await hideFromSidebar(id)
 }
 </script>
 
 <template>
   <div ref="dropdownRef" class="tools__notifications-wrapper">
     <HoverTooltip :text="t('menu.notifications.title')">
-      <button type="button" class="header-btn notifications-btn" :class="{ 'has-unread': hasUnread }" :aria-expanded="isOpen" :aria-controls="PANEL_ID" aria-haspopup="dialog" :aria-label="t('menu.notifications.title')" @click.stop="handleToggle">
+      <button type="button" class="header-btn notifications-btn" :class="{ 'has-unread': hasUnread }" :aria-expanded="isOpen" :aria-controls="PANEL_ID" aria-haspopup="dialog" :aria-label="t('menu.notifications.title')" @click.stop="toggleDropdown">
         <LucideMotionIcon :name="CORE_ICON.notifications" :size="props.iconSize" animate-on-hover animation="lucide-animated" trigger-target="closest:button" aria-hidden="true" />
         <span v-if="hasUnread" class="notifications-badge" aria-live="polite">{{ badgeLabel }}</span>
       </button>
@@ -224,7 +213,7 @@ async function onHideSidebar(id) {
 
             <div v-else class="notifications-dropdown__scroll">
               <ul ref="listRef" class="notifications-list" :aria-label="t('menu.notifications.listAria')">
-                <NotificationItem v-for="item in sidebarItems" :key="item.id" :notification="item" compact show-sidebar-hide :date-style="itemDateStyle(item)" @activate="closeAndFocusTrigger" @mark-read="markRead" @hide-sidebar="onHideSidebar" @hover-start="onItemHoverStart" @hover-end="onItemHoverEnd"/>
+                <NotificationItem v-for="item in sidebarItems" :key="item.id" :notification="item" compact show-sidebar-hide :date-style="itemDateStyle(item)" @activate="closeAndFocusTrigger" @mark-read="markRead" @hide-sidebar="hideFromSidebar" @hover-start="onItemHoverStart" @hover-end="onItemHoverEnd"/>
               </ul>
             </div>
           </LoadingContentArea>

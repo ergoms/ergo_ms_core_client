@@ -38,7 +38,7 @@ export function mapRoleSelectOptions(roles = []) {
 export function mapRoleGroupSelectOptions(groups = [], { withParent = true } = {}) {
   return groups.map((group) => ({
     id: group.id,
-    name: withParent ? `${group.name} · ${group.parent_role_name}` : group.name,
+    name: withParent ? `${group.name} — ${group.parent_role_name}` : group.name,
   }))
 }
 
@@ -54,7 +54,7 @@ export function formatPageOptionLabel(page) {
   const title = resolvePageTitle(page)
   const path = page?.path || ''
   if (title && title !== path) {
-    return `${title} · ${path}`
+    return `${title} — ${path}`
   }
   return path
 }
@@ -267,7 +267,7 @@ export function mapModulePermissionSelectOptions(permissionsMap = {}) {
   return Object.entries(permissionsMap).map(([key, label]) => {
     const displayLabel = (label || '').trim()
     if (displayLabel && displayLabel !== key) {
-      return { id: key, name: `${displayLabel} · ${key}` }
+      return { id: key, name: `${displayLabel} — ${key}` }
     }
     return { id: key, name: key }
   })

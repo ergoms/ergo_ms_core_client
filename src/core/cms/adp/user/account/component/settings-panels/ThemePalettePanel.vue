@@ -51,42 +51,24 @@ function swatches(pair) {
   ]
 }
 
-async function refresh() {
-  await Promise.all([loadThemeCatalog(), loadUserThemePreference()])
-}
+const defaultPalette = computed(() => catalog.value.find(pair => pair.pair_key === defaultThemePair.value))
 
-async function onSelect(pair) {
-  const variant = resolveVariant(pair)
-  if (!variant?.id || busyId.value) {
-    return
-  }
-  busyId.value = pair.pair_key
+async function changePalette(pair = null) {
+  if (busyId.value) return
+  const variant = pair && resolveVariant(pair)
+  if (pair && !variant?.id) return
+  busyId.value = pair?.pair_key ?? 'reset'
   try {
-    await selectUserTheme(variant.id)
-  } catch (e) {
-    toast.error(e.message || t('settings.themes.selectFailed'))
+    if (variant) await selectUserTheme(variant.id)
+    else await resetUserThemeToSiteDefault()
+  } catch (error) {
+    toast.error(error?.message || t(pair ? 'settings.themes.selectFailed' : 'settings.themes.resetFailed'))
   } finally {
     busyId.value = null
   }
 }
 
-async function onResetSite() {
-  if (busyId.value) {
-    return
-  }
-  busyId.value = 'reset'
-  try {
-    await resetUserThemeToSiteDefault()
-  } catch (e) {
-    toast.error(e.message || t('settings.themes.resetFailed'))
-  } finally {
-    busyId.value = null
-  }
-}
-
-onMounted(() => {
-  void refresh()
-})
+onMounted(() => Promise.all([loadThemeCatalog(), loadUserThemePreference()]))
 </script>
 
 <template>
@@ -101,11 +83,11 @@ onMounted(() => {
       <div class="theme-palette-panel__head-actions">
         <button
           type="button"
-          class="btn btn-sm theme-palette-panel__action d-inline-flex align-items-center"
+          class="ui-btn ui-btn--secondary"
           :disabled="usingSiteDefault || Boolean(busyId)"
-          @click="onResetSite"
+          @click="changePalette()"
         >
-          <RotateCcw :size="14" class="theme-palette-panel__action-icon" aria-hidden="true" />
+          <RotateCcw :size="14" aria-hidden="true" />
           <span>{{ t('settings.themes.siteDefaultBtn') }}</span>
         </button>
       </div>
@@ -138,7 +120,7 @@ onMounted(() => {
             :aria-pressed="effectiveSelectedPair === pair.pair_key && !usingSiteDefault ? 'true' : 'false'"
             :aria-label="t('settings.themes.selectTheme', { name: themeLabel(pair) })"
             :disabled="Boolean(busyId)"
-            @click="onSelect(pair)"
+            @click="changePalette(pair)"
           >
             <div
               class="theme-palette-card__swatches"
@@ -175,8 +157,8 @@ onMounted(() => {
         class="theme-palette-panel__status"
       >
         {{ t('settings.themes.siteDefault') }}
-        <template v-if="catalog.find((pair) => pair.pair_key === defaultThemePair)">
-          «{{ themeLabel(catalog.find((pair) => pair.pair_key === defaultThemePair)) }}»
+        <template v-if="defaultPalette">
+          «{{ themeLabel(defaultPalette) }}»
         </template>
       </p>
     </LoadingContentArea>
@@ -221,43 +203,6 @@ onMounted(() => {
   justify-content: flex-end;
   gap: 0.5rem;
   flex-shrink: 0;
-}
-
-.theme-palette-panel__action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  font-weight: 400;
-  font-size: 0.8125rem;
-  line-height: 1.2;
-  min-height: 30px;
-  padding: 0.25rem 0.5rem;
-  --bs-btn-font-size: 0.8125rem;
-  --bs-btn-line-height: 1.2;
-  --bs-btn-padding-y: 0.25rem;
-  --bs-btn-padding-x: 0.5rem;
-  text-align: center;
-  background: var(--color-primary-background);
-  color: var(--color-primary-text);
-  border: 1px solid var(--color-border);
-  border-radius: 0.375rem;
-
-  &:hover:not(:disabled) {
-    background: var(--color-secondary-background);
-    color: var(--color-primary-text);
-  }
-
-  &:disabled {
-    opacity: 0.55;
-  }
-}
-
-.theme-palette-panel__action-icon {
-  display: block;
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
 }
 
 .theme-palette-panel__empty,

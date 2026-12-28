@@ -152,6 +152,7 @@ function isThemeResetting(theme) {
   <div class="theme-editor">
     <input
       ref="fileInput"
+      :aria-label="t('settings.themes.import')"
       type="file"
       accept=".json"
       class="visually-hidden"
@@ -228,6 +229,7 @@ function isThemeResetting(theme) {
                     type="button"
                     class="ui-btn ui-btn--primary"
                     @mouseenter="prefetchFormChunk"
+                    @focus="prefetchFormChunk"
                     @click="openNewTheme"
                   >
                     <Plus :size="16" aria-hidden="true" />

@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { Globe, Laptop, Monitor, Smartphone, Tablet } from '@lucide/vue'
+import LucideIcon from '@/components/LucideIcon.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 
 const props = defineProps({
@@ -11,15 +11,6 @@ const props = defineProps({
 defineEmits(['revoke'])
 
 const { t } = useAppI18n()
-
-const iconMap = {
-  desktop: Monitor,
-  laptop: Laptop,
-  mobile: Smartphone,
-  tablet: Tablet,
-}
-
-const DeviceIcon = computed(() => iconMap[props.device.deviceType] || Globe)
 
 const canRevoke = computed(() => !props.device.isCurrent)
 
@@ -35,7 +26,7 @@ const ipAddressDisplay = computed(() => {
   <article class="session-card" :class="{ 'session-card--current': device.isCurrent }">
     <div class="session-card__main">
       <div class="session-card__icon-wrap" aria-hidden="true">
-        <component :is="DeviceIcon" :size="20" class="session-card__icon" />
+        <LucideIcon :name="device.deviceIcon" :size="20" class="session-card__icon" />
       </div>
 
       <div class="session-card__content">
@@ -66,12 +57,12 @@ const ipAddressDisplay = computed(() => {
     <div class="session-card__actions">
       <button
         type="button"
-        class="btn sessions__revoke"
+        class="ui-btn ui-btn--secondary"
         :disabled="revoking || !canRevoke"
         :title="canRevoke ? t('settings.security.revokeTitle') : t('settings.security.cannotRevokeTitle')"
         @click="$emit('revoke', device.id)"
       >
-        {{ revoking ? '...' : t('settings.security.revoke') }}
+        {{ revoking ? t('common.loading') : t('settings.security.revoke') }}
       </button>
     </div>
   </article>
@@ -196,24 +187,6 @@ const ipAddressDisplay = computed(() => {
 
   @media (width < $ui-bp-sm) {
     padding-top: 0;
-  }
-}
-
-.sessions__revoke {
-  font-size: 0.8125rem;
-  padding: 0.25rem 0.625rem;
-  border-radius: 0.375rem;
-  border: 1px solid var(--color-border);
-  background: var(--color-primary-background);
-  color: var(--color-primary-text);
-
-  &:hover:not(:disabled) {
-    background: var(--color-hover-background);
-  }
-
-  &:disabled {
-    opacity: 0.65;
-    cursor: not-allowed;
   }
 }
 </style>

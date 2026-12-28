@@ -3,7 +3,9 @@ import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { ref, watch } from 'vue'
 import { Copy, Mail } from '@lucide/vue'
 import { createInvitation } from '@/core/cms/adp/admin/js/invitationService'
-import { copyTextToClipboard } from '@/js/utils/clipboard.js'
+import { copyInviteLink } from '@/core/cms/adp/admin/js/copyInviteLink.js'
+import FormCard from '@/components/FormCard.vue'
+import FormField from '@/components/FormField.vue'
 import { extractApiError } from '@/js/utils/apiErrorMessage.js'
 import { logError } from '@/js/utils/logError.js'
 import ModalCenter from '@/components/ModalCenter.vue'
@@ -47,6 +49,7 @@ const close = () => {
 }
 
 const submit = async (sendEmail) => {
+  if (isSubmitting.value || props.disabled) return
   error.value = ''
   if (!email.value.trim()) {
     error.value = t('admin.invitations.emailRequired')
@@ -61,19 +64,12 @@ const submit = async (sendEmail) => {
       send_email: sendEmail,
     })
 
+    if (!sendEmail) await copyInviteLink(result, { created: true })
     emit('created', {
       result,
       sendEmail,
       emailWarning: result.email_warning || null,
     })
-
-    if (!sendEmail && result.invite_url) {
-      try {
-        await copyTextToClipboard(result.invite_url)
-      } catch {
-        // ссылка создана, но буфер обмена недоступен
-      }
-    }
 
     isSubmitting.value = false
     close()
@@ -90,7 +86,7 @@ const submit = async (sendEmail) => {
     standalone
     modal-id="invitationCreateModal"
     :title="t('admin.invitations.newTitle')"
-    size="md"
+    size="lg"
     scrollable
     :visible="visible"
     :close-on-esc="!isSubmitting"
@@ -101,33 +97,37 @@ const submit = async (sendEmail) => {
         {{ t('admin.invitations.createHint') }}
       </p>
 
-      <div v-if="error" class="invitation-create-modal__error">{{ error }}</div>
+      <div v-if="error" class="invitation-create-modal__error" role="alert">{{ error }}</div>
 
-      <div class="invitation-create-modal__field">
-        <label class="invitation-create-modal__label" for="invite-email">Email</label>
-        <input
-          id="invite-email"
-          v-model="email"
-          type="email"
-          class="invitation-create-modal__input"
-          placeholder="user@example.com"
-          :disabled="isSubmitting || disabled"
-          autocomplete="email"
-        />
-      </div>
-
-      <div class="invitation-create-modal__field">
-        <label class="invitation-create-modal__label" for="invite-note">{{ t('admin.invitations.note') }}</label>
-        <input
-          id="invite-note"
-          v-model="note"
-          type="text"
-          class="invitation-create-modal__input"
-          :placeholder="t('admin.invitations.notePlaceholder')"
-          :disabled="isSubmitting || disabled"
-        />
-        <p class="invitation-create-modal__help">{{ t('admin.invitations.noteHelp') }}</p>
-      </div>
+      <FormCard>
+        <FormField label-for="invite-email" :label="t('admin.invitations.email')" required>
+          <input
+            id="invite-email"
+            v-model="email"
+            type="email"
+            class="form-control"
+            placeholder="user@example.com"
+            :disabled="isSubmitting || disabled"
+            autocomplete="email"
+            required
+          />
+        </FormField>
+        <FormField
+          label-for="invite-note"
+          :label="t('admin.invitations.note')"
+          :hint="t('admin.invitations.noteHelp')"
+          last
+        >
+          <input
+            id="invite-note"
+            v-model="note"
+            type="text"
+            class="form-control"
+            :placeholder="t('admin.invitations.notePlaceholder')"
+            :disabled="isSubmitting || disabled"
+          />
+        </FormField>
+      </FormCard>
     </form>
 
     <template #footer>
@@ -182,53 +182,6 @@ const submit = async (sendEmail) => {
   background: color-mix(in srgb, var(--bs-danger, #dc3545) 8%, var(--color-primary-background));
   color: var(--bs-danger, #dc3545);
   font-size: 0.8125rem;
-}
-
-.invitation-create-modal__field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.invitation-create-modal__label {
-  margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--color-secondary-text);
-}
-
-.invitation-create-modal__input {
-  width: 100%;
-  min-height: 2.125rem;
-  padding: 0.375rem 0.625rem;
-  font-size: 0.875rem;
-  color: var(--color-primary-text);
-  background: var(--color-primary-background);
-  border: 1px solid var(--color-border);
-  border-radius: $radius-usual;
-  box-shadow: none;
-
-  &::placeholder {
-    color: var(--color-secondary-text);
-    opacity: 0.75;
-  }
-
-  &:focus,
-  &:focus-visible {
-    outline: none;
-    background: var(--color-hover-background);
-    border-color: var(--color-border);
-  }
-
-  &:disabled {
-    opacity: 0.65;
-  }
-}
-
-.invitation-create-modal__help {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--color-secondary-text);
 }
 
 :deep(.modal-footer) {

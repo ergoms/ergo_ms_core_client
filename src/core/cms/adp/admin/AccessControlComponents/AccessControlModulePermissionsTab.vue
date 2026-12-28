@@ -1,5 +1,6 @@
 <script setup>
 import { useAppI18n } from '@/i18n/useAppI18n.js'
+import { handleApiError } from '@/js/utils/toast.js'
 import { ref, onMounted } from 'vue'
 import ModulePermissionManager from '@/core/cms/adp/admin/PermissionsComponents/ModulePermissionManager.vue'
 import LoadingContentArea from '@/components/LoadingContentArea.vue'
@@ -14,7 +15,7 @@ onMounted(async () => {
   try {
     roleGroups.value = await getRoleGroups()
   } catch (error) {
-    logError('Ошибка загрузки ролевых групп', error)
+    await handleApiError(error, t('admin.modulePermissions.loadError'))
   } finally {
     isLoading.value = false
   }

@@ -144,7 +144,7 @@
       </div>
     </div>
     <div class="editor-content">
-      <div ref="editorDiv" class="editor-textarea" contenteditable="true" @input="updateHintText" @keyup="updateSelectionStyle" @mouseup="updateSelectionStyle" :placeholder="t('components.textEditor.placeholder')"></div>
+      <div ref="editorDiv" class="editor-textarea" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" :aria-label="t('components.textEditor.placeholder')" @input="updateHintText" @keyup="updateSelectionStyle" @mouseup="updateSelectionStyle" :placeholder="t('components.textEditor.placeholder')"></div>
     </div>
   </div>
 </template>

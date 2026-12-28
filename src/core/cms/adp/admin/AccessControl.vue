@@ -30,9 +30,13 @@ function selectTab(tabId) {
     return
   }
 
+  const query = { ...route.query, tab: tabId }
+  delete query.q
+  delete query.page
+  delete query.group
   router.replace({
     path: route.path,
-    query: { ...route.query, tab: tabId },
+    query,
   })
 }
 

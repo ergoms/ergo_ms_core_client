@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import { Send } from '@lucide/vue'
+import FormField from '@/components/FormField.vue'
 import LoadingContentArea from '@/components/LoadingContentArea.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { useToast } from '@/js/utils/toast.js'
@@ -69,26 +70,16 @@ const loadRequests = async () => {
 }
 
 const submitRequest = async () => {
-  requestErrors.value = {}
-
-  const validation = validateUserProfileData(
-    buildUserProfilePayload(requestFormData.value, USER_PROFILE_IDENTITY_FIELDS),
-  )
-  if (!validation.isValid) {
-    requestErrors.value = Object.fromEntries(
-      Object.entries(validation.errors).filter(([field]) =>
-        USER_PROFILE_IDENTITY_FIELDS.includes(field),
-      ),
-    )
-    if (Object.keys(requestErrors.value).length) {
-      return
-    }
-  }
+  if (submitting.value || hasPendingRequest.value) return
+  const payload = buildUserProfilePayload(requestFormData.value, USER_PROFILE_IDENTITY_FIELDS)
+  const validation = validateUserProfileData(payload)
+  requestErrors.value = validation.errors
+  if (!validation.isValid) return
 
   submitting.value = true
   try {
     await createProfileChangeRequest({
-      ...buildUserProfilePayload(requestFormData.value, USER_PROFILE_IDENTITY_FIELDS),
+      ...payload,
       comment: (requestFormData.value.comment || '').trim(),
     })
     toast.success(t('settings.profileChange.sent'))
@@ -103,13 +94,13 @@ const submitRequest = async () => {
 }
 
 watch(
-  () => props.profileData,
-  () => {
-    if (!hasPendingRequest.value) {
-      resetRequestForm()
+  () => mapUserProfileToFormData(props.profileData),
+  (updated, previous) => {
+    if (hasPendingRequest.value) return
+    for (const key of USER_PROFILE_IDENTITY_FIELDS) {
+      if (requestFormData.value[key] === previous[key]) requestFormData.value[key] = updated[key]
     }
   },
-  { deep: true },
 )
 
 onMounted(async () => {
@@ -154,11 +145,7 @@ onMounted(async () => {
           id-prefix="profile-change-request"
         />
 
-        <div class="profile-change-request__row">
-          <label class="profile-change-request__label" for="profile-change-request-comment">
-            {{ t('settings.profileChange.comment') }}
-          </label>
-          <div class="profile-change-request__control">
+        <FormField :label="t('settings.profileChange.comment')" label-for="profile-change-request-comment" last>
             <textarea
               id="profile-change-request-comment"
               v-model="requestFormData.comment"
@@ -167,17 +154,16 @@ onMounted(async () => {
               class="form-control form-control-sm profile-change-request__textarea"
               :placeholder="t('settings.profileChange.commentPlaceholder')"
             />
-          </div>
-        </div>
+        </FormField>
 
         <div class="profile-change-request__footer">
           <button
             type="button"
-            class="btn btn-sm profile-change-request__submit"
+            class="ui-btn ui-btn--primary"
             :disabled="submitting"
             @click="submitRequest"
           >
-            <Send :size="16" class="profile-change-request__submit-icon" />
+            <Send :size="16" aria-hidden="true" />
             <span v-if="submitting">{{ t('settings.profileChange.submitting') }}</span>
             <span v-else>{{ t('settings.profileChange.submit') }}</span>
           </button>
@@ -239,34 +225,6 @@ onMounted(async () => {
   padding: 0.875rem 1rem;
 }
 
-.profile-change-request__row {
-  display: grid;
-  grid-template-columns: minmax(9.5rem, 12rem) minmax(0, 1fr);
-  align-items: start;
-  column-gap: 1rem;
-  padding: 0.875rem 1rem;
-  border-top: 1px solid var(--color-border);
-
-  @media (width < $ui-bp-sm) {
-    grid-template-columns: 1fr;
-    row-gap: 0.5rem;
-  }
-}
-
-.profile-change-request__label {
-  min-width: 0;
-  padding-top: 0.35rem;
-  font-size: 0.875rem;
-  line-height: 1.3;
-  color: var(--color-secondary-text);
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.profile-change-request__control {
-  min-width: 0;
-}
-
 .profile-change-request__textarea {
   background: var(--color-primary-background);
   color: var(--color-primary-text);
@@ -281,32 +239,6 @@ onMounted(async () => {
   padding: 0.75rem 1rem 1rem;
   border-top: 1px solid var(--color-border);
   background: var(--color-primary-background);
-}
-
-.profile-change-request__submit {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  background: var(--color-primary-background);
-  color: var(--color-primary-text);
-  border: 1px solid var(--color-border);
-  box-shadow: none;
-
-  &:hover:not(:disabled),
-  &:focus-visible:not(:disabled) {
-    background: var(--color-secondary-background);
-    color: var(--color-primary-text);
-    border-color: var(--color-border);
-    box-shadow: none;
-  }
-
-  &:disabled {
-    opacity: 0.65;
-  }
-}
-
-.profile-change-request__submit-icon {
-  flex-shrink: 0;
 }
 
 .profile-change-request__status {

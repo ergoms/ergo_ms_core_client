@@ -25,7 +25,7 @@
           </div>
 
           <div v-else class="users-list">
-          <div v-for="user in filteredUsers" :key="userIdentity(user)" class="user-item"
+          <button type="button" :aria-pressed="isSelected(user)" v-for="user in filteredUsers" :key="userIdentity(user)" class="user-item"
             :class="{
               'user-item-assigned': isAssigned(user),
               'user-item-selected': isSelected(user)
@@ -48,7 +48,7 @@
                 <div v-if="user.department_name" class="text-muted small text-truncate fst-italic">{{ user.department_name }}</div>
               </div>
             </div>
-          </div>
+          </button>
         </div>
         </LoadingContentArea>
       </div>
@@ -416,6 +416,12 @@ watch(
 
 .users-list {
   .user-item {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    background: transparent;
+    color: inherit;
     cursor: pointer;
     transition: background-color 0.15s ease-in-out;
 

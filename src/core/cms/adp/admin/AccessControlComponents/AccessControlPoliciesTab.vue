@@ -1,18 +1,13 @@
 <script setup>
 import { Loader2, RefreshCw } from '@lucide/vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
-import PermissionTableHeader from '@/core/cms/adp/admin/PermissionsComponents/PermissionTableHeader.vue'
 import PermissionTable from '@/core/cms/adp/admin/PermissionsComponents/PermissionTable.vue'
-import LoadingContentArea from '@/components/LoadingContentArea.vue'
 import { getPolicies, getRoles, getRoleGroups } from '@/core/cms/adp/admin/js/adminAccessApi.js'
 import { useCmsPageCatalog } from '@/core/cms/adp/admin/js/useCmsPageCatalog.js'
 import { useApiEndpointCatalog } from '@/core/cms/adp/admin/js/useApiEndpointCatalog.js'
-import { invalidatePermissionsSnapshot } from '@/core/cms/adp/js/accessControl.js'
-import { clearMenuCache } from '@/core/cms/js/menuService.js'
-import { logError } from '@/js/utils/logError.js'
-import { useToast } from '@/js/utils/toast.js'
+import { notifyAccessChanged } from '@/core/cms/adp/admin/js/notifyAccessChanged.js'
+import { handleApiError, useToast } from '@/js/utils/toast.js'
 import { ref, computed, onMounted } from 'vue'
-import { useRouteQueryState } from '@/composables/useRouteQueryState.js'
 
 const { t } = useAppI18n()
 const toast = useToast()
@@ -42,7 +37,7 @@ const {
 
 const isCatalogSyncing = computed(() => isSyncing.value || isApiSyncing.value)
 
-const rows = ref([])
+const rows = ref(null)
 const roles = ref([])
 const roleGroups = ref([])
 const isLoading = ref(false)
@@ -65,32 +60,15 @@ const resolveResourceTitle = (path) => {
 }
 
 const loadPolicies = async () => {
-  const policies = await getPolicies()
-  rows.value = policies.map((policy) => ({
-    id: policy.id,
-    name: policy.name,
-    policy_type: policy.policy_type_display,
-    raw_policy_type: policy.policy_type,
-    action: policy.action_display,
-    resource_path: policy.resource_path,
-    is_pattern: policy.is_pattern,
-    priority: policy.priority,
-    role_name: policy.role_name,
-    role_group_name: policy.role_group_name,
-    raw_role: policy.role,
-    raw_role_group: policy.role_group,
-  }))
+  rows.value = await getPolicies()
 }
 
 const updatePermissions = async () => {
   try {
     isLoading.value = true
     await loadPolicies()
-    invalidatePermissionsSnapshot()
-    clearMenuCache()
-    window.dispatchEvent(new CustomEvent('menu-updated'))
   } catch (error) {
-    logError('Ошибка загрузки политик доступа', error)
+    await handleApiError(error, t('admin.policies.loadFailed'))
   } finally {
     isLoading.value = false
   }
@@ -113,6 +91,7 @@ const handleSyncCatalog = async () => {
   ])
 
   if (routesOk || endpointsOk) {
+    notifyAccessChanged()
     await updatePermissions()
   }
 
@@ -129,27 +108,18 @@ onMounted(async () => {
     isLoading.value = true
     await Promise.all([loadRefs(), loadCatalog(), loadApiCatalog(), loadPolicies()])
   } catch (error) {
-    logError('Ошибка инициализации политик доступа', error)
+    await handleApiError(error, t('admin.policies.loadFailed'))
   } finally {
     isLoading.value = false
   }
 })
 
-const rowsPerPage = ref(30)
-const handleChangeRows = (newRowsPerPage) => {
-  rowsPerPage.value = newRowsPerPage
-}
-
-const { state: listState, patchState } = useRouteQueryState({
-  q: { default: '' },
-  page: { default: 1, type: 'number' },
-}, { debounceKeys: ['q'], preserveKeys: ['tab'] })
-
-const searchQuery = computed(() => listState.value.q)
-const handleSearchQuery = (query) => {
-  patchState({ q: query })
-}
-
+const catalog = computed(() => ({
+  roles: roles.value,
+  roleGroups: roleGroups.value,
+  url: { pages: pages.value, modulePageGroups: modulePageGroups.value, moduleCatalog: moduleCatalog.value },
+  api: { pages: apiPages.value, modulePageGroups: apiModulePageGroups.value, moduleCatalog: apiModuleCatalog.value },
+}))
 </script>
 
 <template>
@@ -179,42 +149,14 @@ const handleSearchQuery = (query) => {
       </div>
     </div>
 
-    <div class="access-control-panel">
-      <PermissionTableHeader
-        :roles="roles"
-        :role-groups="roleGroups"
-        :pages="pages"
-        :module-page-groups="modulePageGroups"
-        :module-catalog="moduleCatalog"
-        :api-pages="apiPages"
-        :api-module-page-groups="apiModulePageGroups"
-        :api-module-catalog="apiModuleCatalog"
-        :search-query="searchQuery"
-        @changeRowsPerPage="handleChangeRows"
-        @searchRowData="handleSearchQuery"
-        @updatePermissions="updatePermissions"
-      />
-
-      <LoadingContentArea :loading="isLoading || isCatalogLoading || isApiCatalogLoading">
-        <PermissionTable
-          :rows="rows"
-          :roles="roles"
-          :role-groups="roleGroups"
-          :pages="pages"
-          :module-page-groups="modulePageGroups"
-          :module-catalog="moduleCatalog"
-          :api-pages="apiPages"
-          :api-module-page-groups="apiModulePageGroups"
-          :api-module-catalog="apiModuleCatalog"
-          :get-page-label="resolveResourceLabel"
-          :get-page-title="resolveResourceTitle"
-          :headers="[t('admin.access.headers.name'), t('admin.access.headers.type'), t('admin.access.headers.action'), t('admin.access.headers.resource'), t('admin.access.headers.target'), t('admin.access.headers.pattern'), t('admin.access.headers.priority'), t('admin.access.headers.actions')]"
-          :rowsPerPage="rowsPerPage"
-          :searchQuery="searchQuery"
-          @updatePermissions="updatePermissions"
-        />
-      </LoadingContentArea>
-    </div>
+    <PermissionTable
+      :rows="rows"
+      :catalog="catalog"
+      :loading="isLoading || isCatalogLoading || isApiCatalogLoading"
+      :get-page-label="resolveResourceLabel"
+      :get-page-title="resolveResourceTitle"
+      @update-permissions="updatePermissions"
+    />
   </div>
 </template>
 
@@ -229,17 +171,6 @@ const handleSearchQuery = (query) => {
   flex-wrap: wrap;
   gap: 0.5rem;
   justify-content: flex-end;
-}
-
-.access-control-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-width: 0;
-  padding: 1.25rem;
-  background: var(--color-primary-background);
-  border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
 }
 
 .access-control-sync-spinner {

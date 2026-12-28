@@ -1,9 +1,10 @@
 <script setup>
+import SettingsPanel from './SettingsPanel.vue'
 import { computed } from 'vue'
 import { CheckCircle, AlertCircle, AlertTriangle, Info } from '@lucide/vue'
-import SelectBox from '@/components/SelectBox.vue'
+import SettingsSelectRow from '@/components/SettingsSelectRow.vue'
+import SettingsSwitchRow from '@/components/SettingsSwitchRow.vue'
 import SettingsCard from '@/components/SettingsCard.vue'
-import SettingsCardRow from '@/components/SettingsCardRow.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { showInfo, showSuccess, showWarning, showError } from '@/js/utils/toast.js'
 import { useToastSettings } from '@/js/utils/toastSettings.js'
@@ -16,89 +17,38 @@ const {
   TOAST_MAX_OPTIONS,
 } = useToastSettings()
 
-const PREVIEW_BUTTONS = computed(() => [
-  {
-    type: 'success',
-    label: t('settings.toasts.success'),
-    description: t('settings.toasts.successDesc'),
-    icon: CheckCircle,
-    handler: showSuccess,
-    message: t('settings.toasts.successSample'),
-  },
-  {
-    type: 'info',
-    label: t('settings.toasts.info'),
-    description: t('settings.toasts.infoDesc'),
-    icon: Info,
-    handler: showInfo,
-    message: t('settings.toasts.infoSample'),
-  },
-  {
-    type: 'warning',
-    label: t('settings.toasts.warning'),
-    description: t('settings.toasts.warningDesc'),
-    icon: AlertTriangle,
-    handler: showWarning,
-    message: t('settings.toasts.warningSample'),
-  },
-  {
-    type: 'error',
-    label: t('settings.toasts.error'),
-    description: t('settings.toasts.errorDesc'),
-    icon: AlertCircle,
-    handler: showError,
-    message: t('settings.toasts.errorSample'),
-  },
-])
-
-function previewToast(button) {
-  button.handler(button.message)
-}
+const previewButtons = computed(() => [
+  { type: 'success', icon: CheckCircle, handler: showSuccess },
+  { type: 'info', icon: Info, handler: showInfo },
+  { type: 'warning', icon: AlertTriangle, handler: showWarning },
+  { type: 'error', icon: AlertCircle, handler: showError },
+].map(button => ({
+  ...button,
+  label: t('settings.toasts.' + button.type),
+  description: t('settings.toasts.' + button.type + 'Desc'),
+  message: t('settings.toasts.' + button.type + 'Sample'),
+})))
 </script>
 
 <template>
-  <div class="settings-panel">
-    <h1 class="settings-panel__title">{{ t('settings.toasts.title') }}</h1>
-    <p class="settings-panel__hint text-muted">
-      {{ t('settings.toasts.panelHint') }}
-    </p>
-
+  <SettingsPanel :title="t('settings.toasts.title')" :hint="t('settings.toasts.panelHint')">
     <SettingsCard>
-      <SettingsCardRow :label="t('settings.toasts.enabled')" :hint="t('settings.toasts.enabledHint')" control-size="auto">
-        <div class="form-check form-switch toast-panel__switch">
-          <input id="toast-enabled" v-model="settings.enabled" type="checkbox" class="form-check-input" role="switch"/>
-        </div>
-      </SettingsCardRow>
+      <SettingsSwitchRow id="toast-enabled" v-model="settings.enabled" :label="t('settings.toasts.enabled')" :hint="t('settings.toasts.enabledHint')" />
 
-      <SettingsCardRow :label="t('settings.toasts.positionLabel')" label-for="toast-position">
-        <SelectBox id="toast-position" v-model="settings.position" :options="TOAST_POSITION_OPTIONS" :include-all-option="false" :disabled="!settings.enabled"/>
-      </SettingsCardRow>
+      <SettingsSelectRow id="toast-position" v-model="settings.position" :label="t('settings.toasts.positionLabel')"
+        :options="TOAST_POSITION_OPTIONS" :disabled="!settings.enabled" />
 
-      <SettingsCardRow :label="t('settings.toasts.durationLabel')" label-for="toast-duration">
-        <SelectBox id="toast-duration" v-model="settings.durationPreset" :options="TOAST_DURATION_PRESET_OPTIONS" :include-all-option="false" :disabled="!settings.enabled"/>
-      </SettingsCardRow>
+      <SettingsSelectRow id="toast-duration" v-model="settings.durationPreset" :label="t('settings.toasts.durationLabel')"
+        :options="TOAST_DURATION_PRESET_OPTIONS" :disabled="!settings.enabled" />
 
-      <SettingsCardRow :label="t('settings.toasts.maxSimultaneous')" label-for="toast-max">
-        <SelectBox id="toast-max" v-model="settings.maxToasts" :options="TOAST_MAX_OPTIONS" :include-all-option="false" cast-to-number :disabled="!settings.enabled"/>
-      </SettingsCardRow>
+      <SettingsSelectRow id="toast-max" v-model="settings.maxToasts" :label="t('settings.toasts.maxSimultaneous')"
+        :options="TOAST_MAX_OPTIONS" cast-to-number :disabled="!settings.enabled" />
 
-      <SettingsCardRow :label="t('settings.toasts.pauseOnHover')" :hint="t('settings.toasts.pauseOnHoverHint')" control-size="auto">
-        <div class="form-check form-switch toast-panel__switch">
-          <input id="toast-pause-hover" v-model="settings.pauseOnHover" type="checkbox" class="form-check-input" role="switch" :disabled="!settings.enabled"/>
-        </div>
-      </SettingsCardRow>
+      <SettingsSwitchRow id="toast-pause-hover" v-model="settings.pauseOnHover" :label="t('settings.toasts.pauseOnHover')" :hint="t('settings.toasts.pauseOnHoverHint')" :disabled="!settings.enabled" />
 
-      <SettingsCardRow :label="t('settings.toasts.draggable')" :hint="t('settings.toasts.draggableHint')" control-size="auto">
-        <div class="form-check form-switch toast-panel__switch">
-          <input id="toast-draggable" v-model="settings.draggable" type="checkbox" class="form-check-input" role="switch" :disabled="!settings.enabled"/>
-        </div>
-      </SettingsCardRow>
+      <SettingsSwitchRow id="toast-draggable" v-model="settings.draggable" :label="t('settings.toasts.draggable')" :hint="t('settings.toasts.draggableHint')" :disabled="!settings.enabled" />
 
-      <SettingsCardRow :label="t('settings.toasts.hideProgress')" :hint="t('settings.toasts.hideProgressHint')" control-size="auto" last>
-        <div class="form-check form-switch toast-panel__switch">
-          <input id="toast-hide-progress" v-model="settings.hideProgressBar" type="checkbox" class="form-check-input" role="switch" :disabled="!settings.enabled"/>
-        </div>
-      </SettingsCardRow>
+      <SettingsSwitchRow id="toast-hide-progress" v-model="settings.hideProgressBar" :label="t('settings.toasts.hideProgress')" :hint="t('settings.toasts.hideProgressHint')" :disabled="!settings.enabled" last />
     </SettingsCard>
 
     <section class="toast-panel__preview">
@@ -109,7 +59,7 @@ function previewToast(button) {
         </p>
       </div>
       <div class="toast-panel__preview-grid">
-        <button v-for="button in PREVIEW_BUTTONS" :key="button.type" type="button" class="toast-preview-btn" :class="`toast-preview-btn--${button.type}`" :disabled="!settings.enabled" @click="previewToast(button)">
+        <button v-for="button in previewButtons" :key="button.type" type="button" class="toast-preview-btn" :class="`toast-preview-btn--${button.type}`" :disabled="!settings.enabled" @click="button.handler(button.message)">
           <span class="toast-preview-btn__icon" aria-hidden="true">
             <component :is="button.icon" :size="20" />
           </span>
@@ -123,34 +73,10 @@ function previewToast(button) {
         {{ t('settings.toasts.previewDisabled') }}
       </p>
     </section>
-  </div>
+  </SettingsPanel>
 </template>
 
 <style scoped lang="scss">
-.settings-panel {
-  width: 100%;
-}
-
-.settings-panel__title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--color-primary-text);
-  margin-bottom: 0.375rem;
-}
-
-.settings-panel__hint {
-  font-size: 0.9375rem;
-  margin-bottom: 1rem;
-}
-
-.toast-panel__switch {
-  flex-shrink: 0;
-
-  .form-check-input {
-    cursor: pointer;
-  }
-}
-
 .toast-panel__preview {
   margin-top: 1.25rem;
   padding: 1rem;
@@ -253,63 +179,20 @@ function previewToast(button) {
   color: var(--color-secondary-text);
 }
 
-.toast-preview-btn--success {
-  border-color: color-mix(in srgb, var(--bs-success) 35%, var(--color-border));
-  background: color-mix(in srgb, var(--bs-success) 6%, var(--color-primary-background));
+@each $type, $tone in (success: success, info: info, warning: warning, error: danger) {
+  .toast-preview-btn--#{$type} {
+    border-color: color-mix(in srgb, var(--bs-#{$tone}) 35%, var(--color-border));
+    background: color-mix(in srgb, var(--bs-#{$tone}) 6%, var(--color-primary-background));
 
-  .toast-preview-btn__icon {
-    color: var(--bs-success);
-    background: color-mix(in srgb, var(--bs-success) 12%, transparent);
-  }
+    .toast-preview-btn__icon {
+      color: var(--bs-#{$tone});
+      background: color-mix(in srgb, var(--bs-#{$tone}) 12%, transparent);
+    }
 
-  &:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--bs-success) 50%, var(--color-border));
-    background: color-mix(in srgb, var(--bs-success) 10%, var(--color-primary-background));
-  }
-}
-
-.toast-preview-btn--info {
-  border-color: color-mix(in srgb, var(--bs-info) 35%, var(--color-border));
-  background: color-mix(in srgb, var(--bs-info) 6%, var(--color-primary-background));
-
-  .toast-preview-btn__icon {
-    color: var(--bs-info);
-    background: color-mix(in srgb, var(--bs-info) 12%, transparent);
-  }
-
-  &:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--bs-info) 50%, var(--color-border));
-    background: color-mix(in srgb, var(--bs-info) 10%, var(--color-primary-background));
-  }
-}
-
-.toast-preview-btn--warning {
-  border-color: color-mix(in srgb, var(--bs-warning) 35%, var(--color-border));
-  background: color-mix(in srgb, var(--bs-warning) 6%, var(--color-primary-background));
-
-  .toast-preview-btn__icon {
-    color: var(--bs-warning);
-    background: color-mix(in srgb, var(--bs-warning) 12%, transparent);
-  }
-
-  &:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--bs-warning) 50%, var(--color-border));
-    background: color-mix(in srgb, var(--bs-warning) 10%, var(--color-primary-background));
-  }
-}
-
-.toast-preview-btn--error {
-  border-color: color-mix(in srgb, var(--bs-danger) 35%, var(--color-border));
-  background: color-mix(in srgb, var(--bs-danger) 6%, var(--color-primary-background));
-
-  .toast-preview-btn__icon {
-    color: var(--bs-danger);
-    background: color-mix(in srgb, var(--bs-danger) 12%, transparent);
-  }
-
-  &:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--bs-danger) 50%, var(--color-border));
-    background: color-mix(in srgb, var(--bs-danger) 10%, var(--color-primary-background));
+    &:hover:not(:disabled) {
+      border-color: color-mix(in srgb, var(--bs-#{$tone}) 50%, var(--color-border));
+      background: color-mix(in srgb, var(--bs-#{$tone}) 10%, var(--color-primary-background));
+    }
   }
 }
 

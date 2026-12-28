@@ -21,16 +21,14 @@ export async function enterNotificationScope(scopeRef) {
   if (notificationMatchesCurrentScope(scopeRef)) {
     return { success: true }
   }
-  const result = await bridge.call(
-    SESSION_ENTER_SCOPE,
-    { scope_ref: String(scopeRef) },
-    { default: { success: true } },
-  )
-  if (result && result.success === false) {
-    return {
-      success: false,
-      error: result.error || 'Не удалось открыть компанию из уведомления',
-    }
+  try {
+    const result = await bridge.call(
+      SESSION_ENTER_SCOPE,
+      { scope_ref: String(scopeRef) },
+      { default: { success: true } },
+    )
+    return result?.success === false ? result : { success: true }
+  } catch {
+    return { success: false }
   }
-  return { success: true }
 }

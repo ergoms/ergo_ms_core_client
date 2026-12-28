@@ -1,3 +1,4 @@
+import { dsvFormat } from 'd3'
 import { tGlobal } from '@/i18n/index.js'
 
 const EMAIL_HEADER = 'Email'
@@ -59,33 +60,28 @@ export async function parseInvitationEmailsFromFile(file) {
   if (fileName.endsWith('.csv')) {
     return parseCsvEmails(file)
   }
-  if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
+  if (fileName.endsWith('.xlsx')) {
     return parseExcelEmails(file)
   }
   throw new Error(tGlobal('admin.invitations.fileTypeError'))
 }
 
 async function parseCsvEmails(file) {
-  const text = await file.text()
-  const lines = text.split(/\r?\n/).filter((line) => line.trim())
-  if (!lines.length) {
-    return []
-  }
+  const text = (await file.text()).replace(/^\uFEFF/, '')
+  const header = text.trimStart().split(/\r?\n/, 1)[0]
+  const delimiter = dsvFormat(';').parseRows(header)[0]?.length > 1 ? ';' : ','
+  const rows = dsvFormat(delimiter).parseRows(text)
+  return readEmailColumn(rows)
+}
 
-  const delimiter = lines[0].includes(';') ? ';' : ','
-  const headerCells = lines[0].split(delimiter).map((cell) => cell.trim())
-  const emailColumnIndex = findEmailColumnIndex(headerCells)
-  const emails = []
-
-  for (let i = 1; i < lines.length; i += 1) {
-    const cells = lines[i].split(delimiter)
-    const email = normalizeCellValue(cells[emailColumnIndex])
-    if (email) {
-      emails.push(email)
-    }
-  }
-
-  return emails
+function readEmailColumn(rows) {
+  const header = rows.findIndex((row) => row?.some((value) => normalizeCellValue(value)))
+  if (header < 0) return []
+  const column = findEmailColumnIndex(rows[header])
+  // Сохраняем позиции пустых строк, чтобы номера в предпросмотре совпадали с файлом.
+  return rows.slice(1).map((cells, index) => (
+    index < header ? '' : normalizeCellValue(cells[column])
+  ))
 }
 
 async function parseExcelEmails(file) {
@@ -100,25 +96,10 @@ async function parseExcelEmails(file) {
   }
 
   const rows = []
-  worksheet.eachRow({ includeEmpty: false }, (row) => {
-    rows.push(row.values.slice(1))
+  worksheet.eachRow({ includeEmpty: false }, (row, number) => {
+    rows[number - 1] = row.values.slice(1)
   })
-
-  if (!rows.length) {
-    return []
-  }
-
-  const emailColumnIndex = findEmailColumnIndex(rows[0])
-  const emails = []
-
-  for (let i = 1; i < rows.length; i += 1) {
-    const email = normalizeCellValue(rows[i][emailColumnIndex])
-    if (email) {
-      emails.push(email)
-    }
-  }
-
-  return emails
+  return readEmailColumn(rows)
 }
 
 export function buildEmailPreviewList(rawEmails) {

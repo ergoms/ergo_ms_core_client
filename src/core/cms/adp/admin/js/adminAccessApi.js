@@ -80,12 +80,14 @@ export async function getPages() {
   return response.data
 }
 
-export async function getRoles(params = {}) {
-  const response = await apiClient.get(endpoints.cms.roles.list, params, true)
-  if (usesServerListParams(params)) {
-    return normalizePaginatedList(response.data)
-  }
-  return Array.isArray(response.data) ? response.data : normalizePaginatedList(response.data).items
+async function getAccessList(endpoint, params) {
+  const { data } = await apiClient.get(endpoint, params, true)
+  if (usesServerListParams(params)) return normalizePaginatedList(data)
+  return Array.isArray(data) ? data : normalizePaginatedList(data).items
+}
+
+export function getRoles(params = {}) {
+  return getAccessList(endpoints.cms.roles.list, params)
 }
 
 export async function createRole(payload) {
@@ -103,12 +105,8 @@ export async function deleteRole(roleId) {
   return response.data
 }
 
-export async function getRoleGroups(params = {}) {
-  const response = await apiClient.get(endpoints.cms.roleGroups.list, params, true)
-  if (usesServerListParams(params)) {
-    return normalizePaginatedList(response.data)
-  }
-  return Array.isArray(response.data) ? response.data : normalizePaginatedList(response.data).items
+export function getRoleGroups(params = {}) {
+  return getAccessList(endpoints.cms.roleGroups.list, params)
 }
 
 export async function getRoleGroupOptions() {
@@ -161,16 +159,9 @@ export async function getAdminUsers(params = {}) {
   return response.data
 }
 
-export async function getModulePermissions(roleGroupId = null, params = {}) {
-  const query = { ...params }
-  if (roleGroupId) {
-    query.role_group_id = roleGroupId
-  }
-  const response = await apiClient.get(endpoints.cms.modulePermissions, query, true)
-  if (usesServerListParams(params)) {
-    return normalizePaginatedList(response.data)
-  }
-  return Array.isArray(response.data) ? response.data : normalizePaginatedList(response.data).items
+export function getModulePermissions(roleGroupId = null, params = {}) {
+  const query = roleGroupId ? { ...params, role_group_id: roleGroupId } : params
+  return getAccessList(endpoints.cms.modulePermissions, query)
 }
 
 export async function createModulePermission(payload) {

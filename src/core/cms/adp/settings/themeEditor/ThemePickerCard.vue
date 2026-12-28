@@ -1,4 +1,5 @@
 <script setup>
+import StretchedButton from '@/components/StretchedButton.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { computed } from 'vue'
 import {
@@ -76,17 +77,6 @@ const displayDescription = computed(() => (
   resolveThemeDisplayDescription(props.theme.name, props.theme.description || '', tm)
 ))
 
-function onCardKeydown(event) {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault()
-    emit('edit', props.theme)
-    return
-  }
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    emit('select', props.theme)
-  }
-}
 </script>
 
 <template>
@@ -98,13 +88,12 @@ function onCardKeydown(event) {
       'is-draft': theme.is_draft || theme.is_draft_pair,
     }"
     :style="previewStyle"
-    tabindex="0"
-    :aria-current="selected ? 'true' : undefined"
-    :aria-label="t('settings.themes.themeAria', { name: displayName })"
-    @click="emit('select', theme)"
-    @dblclick="emit('edit', theme)"
-    @keydown="onCardKeydown"
   >
+    <StretchedButton
+      :label="t('settings.themes.themeAria', { name: displayName })" :aria-pressed="selected"
+      @click="emit('select', theme)" @dblclick="emit('edit', theme)"
+      @keydown.ctrl.enter.prevent="emit('edit', theme)" @keydown.meta.enter.prevent="emit('edit', theme)"
+    />
     <div class="theme-picker-card__preview" aria-hidden="true">
       <div class="theme-picker-card__chrome">
         <span class="theme-picker-card__dot" />
@@ -226,7 +215,7 @@ function onCardKeydown(event) {
       </div>
     </div>
 
-    <div class="theme-picker-card__actions" @click.stop>
+    <div class="theme-picker-card__actions">
       <button
         v-if="isModuleScope && !theme.is_active && !theme.is_draft && !theme.is_draft_pair"
         type="button"
@@ -326,6 +315,7 @@ function onCardKeydown(event) {
 
 <style lang="scss" scoped>
 .theme-picker-card {
+  position: relative;
   --picker-motion: 200ms;
   --picker-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -347,12 +337,6 @@ function onCardKeydown(event) {
   &:hover,
   &:focus-within {
     border-color: color-mix(in srgb, var(--theme-card-accent, var(--color-accent)) 45%, var(--color-border));
-  }
-
-  &:focus-visible {
-    border-color: var(--theme-card-accent, var(--color-accent));
-    outline: 2px solid color-mix(in srgb, var(--theme-card-accent, var(--color-accent)) 45%, transparent);
-    outline-offset: 2px;
   }
 
   &.is-selected {
@@ -565,6 +549,8 @@ function onCardKeydown(event) {
 }
 
 .theme-picker-card__actions {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

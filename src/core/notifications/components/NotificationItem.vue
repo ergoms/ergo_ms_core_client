@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import StretchedButton from '@/components/StretchedButton.vue'
 import { useRouter } from 'vue-router'
 import { Archive, ArchiveRestore, EyeOff, } from '@lucide/vue'
 import { resolveNotificationIconName } from '@/core/notifications/js/icon-resolver.js'
@@ -14,6 +15,7 @@ import { enterNotificationScope } from '@/core/notifications/js/enterNotificatio
 import { expandedNotificationId } from '@/core/notifications/js/expandedNotification.js'
 
 const { t } = useAppI18n()
+const toast = useToast()
 
 const props = defineProps({
   notification: {
@@ -132,11 +134,7 @@ async function onBodyClick() {
 async function activate(item) {
   const entered = await enterNotificationScope(item.scope_ref)
   if (!entered.success) {
-    try {
-      useToast().error(entered.error || 'Не удалось открыть компанию из уведомления')
-    } catch {
-      /* тост — best effort */
-    }
+    toast.error(entered.error || t('settings.inbox.enterScopeFailed'))
     return false
   }
 
@@ -174,13 +172,6 @@ async function onItemClick() {
   }
 }
 
-function onItemKeydown(event) {
-  if (event.target !== event.currentTarget) return
-  if (event.key !== 'Enter' && event.key !== ' ') return
-  event.preventDefault()
-  onItemClick()
-}
-
 function onArchive() {
   emit('archive', props.notification.id)
 }
@@ -195,7 +186,17 @@ function onHideSidebar() {
 </script>
 
 <template>
-  <li class="notif-item" :class="[ levelClass, { 'is-unread': !notification.is_read, 'is-compact': compact, 'is-page': !compact, 'is-highlighted': highlighted, 'is-clickable': hasTarget || !notification.is_read, }, ]" :data-notification-id="notification.id" tabindex="-1" :aria-label="notification.is_read ? notification.title : `${notification.title}, ${t('settings.inbox.unreadSuffix')}`" @click="onItemClick" @keydown="onItemKeydown" @mouseenter="emit('hover-start', notification)" @mouseleave="emit('hover-end', notification)">
+  <li
+    class="notif-item" :data-notification-id="notification.id" tabindex="-1"
+    :class="[levelClass, { 'is-unread': !notification.is_read, 'is-compact': compact, 'is-page': !compact, 'is-highlighted': highlighted }]"
+    @pointerenter="$event.pointerType === 'mouse' && emit('hover-start', notification)"
+    @pointerleave="emit('hover-end', notification)"
+  >
+    <StretchedButton
+      v-if="hasTarget || !notification.is_read" data-notification-trigger
+      :label="notification.is_read ? notification.title : notification.title + ', ' + t('settings.inbox.unreadSuffix')"
+      @click="onItemClick"
+    />
     <div class="notif-item__icon" :class="levelClass" aria-hidden="true">
       <LucideIcon :name="iconName" :size="compact ? 18 : 20" />
     </div>
@@ -216,9 +217,9 @@ function onHideSidebar() {
         {{ notification.body }}
       </button>
 
-      <NotificationActions :notification="notification" @click.stop />
+      <NotificationActions :notification="notification" />
 
-      <div class="notif-item__bottom" @click.stop>
+      <div class="notif-item__bottom">
         <HoverTooltip v-if="sourceLabel" :text="sourceLabel" only-when-truncated class="notif-item__source-tip">
           <span class="notif-item__source">{{ sourceLabel }}</span>
         </HoverTooltip>
@@ -265,10 +266,6 @@ function onHideSidebar() {
 
   &:hover {
     background-color: var(--color-hover-background);
-  }
-
-  &.is-clickable {
-    cursor: pointer;
   }
 
   &:focus {
@@ -454,6 +451,13 @@ function onHideSidebar() {
 
 .notif-item.is-page .notif-item__text {
   font-size: 0.875rem;
+}
+
+.notif-item__text,
+.notif-item__bottom,
+.notif-item__body-col :deep(.notification-actions) {
+  position: relative;
+  z-index: 2;
 }
 
 .notif-item__bottom {

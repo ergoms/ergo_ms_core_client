@@ -460,6 +460,14 @@ const handleMouseEnter = () => {
   }
 }
 
+function onMenuPointerLeave() {
+  if (!menuRef.value?.contains(document.activeElement)) handleMouseLeave()
+}
+
+function onMenuFocusOut(event) {
+  if (!menuRef.value?.contains(event.relatedTarget) && !menuRef.value?.matches(':hover')) handleMouseLeave()
+}
+
 const handleMouseLeave = () => {
   if (isCollapsed.value && !isToolbarDropdownActive.value) {
     if (isHovering.value) {
@@ -633,7 +641,8 @@ onBeforeUnmount(() => {
     :aria-label="t('menu.sidebar.ariaLabel')"
     :class="{ collapsed: isCollapsed, hovering: isHovering, 'side-menu--collapsed-settled': isCollapsedSettled, 'side-menu--labels-hidden': isCollapsedLabelsHidden, 'is-hidden': !isVisible, 'side-menu--bootstrapping': !allowMenuTransitions, 'side-menu--offcanvas-open': isOffcanvasSidebarOpen, 'side-menu--visibility-transition': isVisibilityTransitionActive, 'side-menu--layout-transition': isLayoutTransitionActive || isCollapsed, 'wordmark-hiding': isWordmarkHiding }"
     :style="{ '--menu-width': `${menuWidth}px`, '--menu-item-height': `${menuIconSizes.item + 16}px`, '--menu-icon-inset': `calc((100% - ${menuIconSizes.item}px) / 2)`, '--menu-avatar-inset': 'calc((100% - 40px) / 2)' }"
-    @mouseleave="handleMouseLeave"
+    @pointerleave="onMenuPointerLeave"
+    @focusout="onMenuFocusOut"
   >
     <div class="side-menu__header side-header">
       <div class="side-header__brand-row">
@@ -654,13 +663,13 @@ onBeforeUnmount(() => {
           </div>
         </RouterLink>
         <div class="side-menu__toggle">
-          <button @click="toggleMenu" class="btn btn-primary">
+          <button type="button" :aria-label="t(isCollapsed ? 'menu.sidebar.expand' : 'menu.sidebar.collapse')" @click="toggleMenu" class="btn btn-primary">
             <ChevronLeft :class="{ rotated: isCollapsed }" :size="menuIconSizes.toggle" class="menu-group__chevron"/>
           </button>
         </div>
       </div>
     </div>
-    <div class="side-menu__body" @mouseenter="handleMouseEnter">
+    <div class="side-menu__body" @pointerenter="handleMouseEnter" @focusin="handleMouseEnter">
       <div
         class="side-header__shadow"
         :class="{ 'side-header__shadow--visible': isMenuScrolled }"

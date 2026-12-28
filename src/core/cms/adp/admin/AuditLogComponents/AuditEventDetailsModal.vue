@@ -1,4 +1,6 @@
 <script setup>
+import { computed } from 'vue'
+import DataTable from '@/components/DataTable.vue'
 import ModalCenter from '@/components/ModalCenter.vue'
 import HoverTooltip from '@/components/HoverTooltip.vue'
 import { formatDateTime } from '@/js/utils/timeUtils.js'
@@ -18,6 +20,12 @@ function formatValue(value) {
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
+
+const columns = computed(() => [
+  { key: 'field', label: t('admin.audit.field'), value: item => item.label || item.field, cellClass: 'text-break' },
+  { key: 'old', label: t('admin.audit.before'), value: item => formatValue(item.old), cellClass: 'text-danger text-break' },
+  { key: 'new', label: t('admin.audit.after'), value: item => formatValue(item.new), cellClass: 'text-success text-break' },
+])
 
 function ipLocationTooltip(event) {
   const ip = (event?.ip_address || '').trim()
@@ -53,24 +61,7 @@ function ipLocationTooltip(event) {
 
       <div v-if="event.changes?.length" class="audit-changes">
         <h6 class="audit-detail-heading">{{ t('admin.audit.changes') }}</h6>
-        <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0 audit-changes__table">
-            <thead>
-              <tr>
-                <th>{{ t('admin.audit.field') }}</th>
-                <th>{{ t('admin.audit.before') }}</th>
-                <th>{{ t('admin.audit.after') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(change, idx) in event.changes" :key="idx">
-                <td>{{ change.label || change.field }}</td>
-                <td class="audit-old">{{ formatValue(change.old) }}</td>
-                <td class="audit-new">{{ formatValue(change.new) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <DataTable :columns="columns" :items="event.changes" :show-number-column="false" table-class="table-sm" />
       </div>
 
       <div v-if="event.meta && Object.keys(event.meta).length" class="audit-meta">
@@ -87,7 +78,7 @@ function ipLocationTooltip(event) {
     </template>
 
     <template #footer>
-      <button type="button" class="btn btn-secondary" @click="$emit('close')">{{ t('common.close') }}</button>
+      <button type="button" class="ui-btn ui-btn--secondary" @click="$emit('close')">{{ t('common.close') }}</button>
     </template>
   </ModalCenter>
 </template>
@@ -125,23 +116,6 @@ function ipLocationTooltip(event) {
 
 .audit-changes {
   margin-bottom: 1rem;
-
-  &__table {
-    font-size: 0.8125rem;
-
-    th {
-      color: var(--color-secondary-text);
-      font-weight: 600;
-    }
-  }
-}
-
-.audit-old {
-  color: var(--bs-danger, #dc3545);
-}
-
-.audit-new {
-  color: var(--bs-success, #198754);
 }
 
 .audit-meta {

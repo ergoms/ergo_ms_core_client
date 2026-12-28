@@ -5,9 +5,9 @@
         <GripVertical :size="16" class="text-muted" />
       </div>
       
-      <div v-if="hasChildren" class="menu-row__expand" @click="toggleExpand">
+      <button v-if="hasChildren" type="button" :aria-label="item.name" :aria-expanded="isExpanded" class="menu-row__expand" @click="toggleExpand">
         <ChevronRight :size="16" class="expand-icon" :class="{ 'expand-icon--rotated': isExpanded }"/>
-      </div>
+      </button>
       
       <div class="menu-row__type">
         <span class="badge" :class="itemTypeBadgeClass">
@@ -267,6 +267,10 @@ function toggleVisibility() {
   }
   
   &__expand {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
     width: 20px;
     cursor: pointer;
     display: flex;

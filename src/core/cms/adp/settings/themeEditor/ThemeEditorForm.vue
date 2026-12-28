@@ -14,6 +14,7 @@ import {
   Moon,
   AlertCircle,
 } from '@lucide/vue'
+import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import SelectBox from '@/components/SelectBox.vue'
 import ColorPicker from './ColorPicker.vue'
 import { useThemeEditor, isColorLikeToken } from './useThemeEditor.js'
@@ -62,18 +63,17 @@ function onVariantTabKeydown(event) {
   if (!isEditingModulePair.value) {
     return
   }
-  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-    event.preventDefault()
-    changeEditingVariant(editingVariant.value === 'light' ? 'dark' : 'light')
+  const variants = {
+    ArrowRight: editingVariant.value === 'light' ? 'dark' : 'light',
+    ArrowLeft: editingVariant.value === 'dark' ? 'light' : 'dark',
+    Home: 'light',
+    End: 'dark',
   }
-  if (event.key === 'Home') {
-    event.preventDefault()
-    changeEditingVariant('light')
-  }
-  if (event.key === 'End') {
-    event.preventDefault()
-    changeEditingVariant('dark')
-  }
+  const next = variants[event.key]
+  if (!next) return
+  event.preventDefault()
+  changeEditingVariant(next)
+  document.getElementById('variant-tab-' + next)?.focus()
 }
 </script>
 
@@ -190,7 +190,6 @@ function onVariantTabKeydown(event) {
           class="theme-editor__variant-tabs-group"
           role="tablist"
           aria-labelledby="variant-tabs-label"
-          @keydown="onVariantTabKeydown"
         >
           <button
             type="button"
@@ -198,6 +197,7 @@ function onVariantTabKeydown(event) {
             class="theme-editor__variant-tab"
             :class="{ active: editingVariant === 'light' }"
             role="tab"
+            @keydown="onVariantTabKeydown"
             :aria-selected="editingVariant === 'light'"
             aria-controls="theme-form-panel"
             :tabindex="editingVariant === 'light' ? 0 : -1"
@@ -212,6 +212,7 @@ function onVariantTabKeydown(event) {
             class="theme-editor__variant-tab"
             :class="{ active: editingVariant === 'dark' }"
             role="tab"
+            @keydown="onVariantTabKeydown"
             :aria-selected="editingVariant === 'dark'"
             aria-controls="theme-form-panel"
             :tabindex="editingVariant === 'dark' ? 0 : -1"
@@ -345,17 +346,10 @@ function onVariantTabKeydown(event) {
           </div>
 
           <template v-if="selectedThemeId">
-            <div class="form-check form-switch mb-4">
-              <input
-                id="showBootstrap"
-                v-model="showBootstrapColors"
-                class="form-check-input"
-                type="checkbox"
-              />
-              <label class="form-check-label" for="showBootstrap">
-                {{ t('settings.themes.showBootstrap') }}
-              </label>
-            </div>
+            <ToggleSwitch
+              id="showBootstrap" v-model="showBootstrapColors" class="mb-4"
+              :label="t('settings.themes.showBootstrap')"
+            />
 
             <h3 class="admin-section-heading mb-3">
               {{ t('settings.themes.mainColors') }}

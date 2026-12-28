@@ -28,6 +28,7 @@
 -->
 
 <script setup>
+import StretchedButton from '@/components/StretchedButton.vue'
 import { ChevronRight, Dot } from '@lucide/vue'
 import { computed, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -208,7 +209,9 @@ function routeClick(event) {
 
 <template>
   <li class="side-menu__group side-group">
-    <div class="side-title nav-btn" :class="{ 'side-title--active': isGroupTitleActive }" @pointerenter="prefetchGroupRoute" @focusin="prefetchGroupRoute" @click="routeClick($event)">
+    <div class="side-title nav-btn" :class="{ 'side-title--active': isGroupTitleActive }" @pointerenter="prefetchGroupRoute">
+      <StretchedButton :label="displayTitle" :aria-expanded="hasMenuItems ? isOpen : undefined"
+        @focus="prefetchGroupRoute" @click="routeClick" />
       <div class="side-title__label">
         <div class="side-icon icon-flex">
           <LucideIcon v-if="groupIconName" :name="groupIconName" :size="iconSizes.item" />

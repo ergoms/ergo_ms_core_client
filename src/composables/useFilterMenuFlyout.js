@@ -40,7 +40,7 @@ function measureFlyoutItemWidth(item) {
   let extras = 0
   let extraCount = 0
   for (const child of item.children) {
-    if (child === label) continue
+    if (child.contains(label)) continue
     extras += child.getBoundingClientRect().width
     extraCount += 1
   }
@@ -405,7 +405,8 @@ export function useFilterMenuFlyout(options = {}) {
     })
   }
 
-  function closeFlyout() {
+  function closeFlyout({ restoreFocus = false } = {}) {
+    if (restoreFocus) mainPanelEl.value?.querySelector('.filter-menu__row--active')?.focus()
     clearHoverCloseTimer()
     resetAimState()
     activeFlyoutKey.value = null
@@ -421,7 +422,7 @@ export function useFilterMenuFlyout(options = {}) {
   function onRowEnter(fieldKey, rowEl, event) {
     // При касании браузер посылает mouseenter до click. Появившееся поверх
     // строки подменю тогда получает тот же клик и сразу выбирает значение.
-    if (event?.sourceCapabilities?.firesTouchEvents || window.matchMedia('(hover: none)').matches) return
+    if (event?.pointerType === 'touch' || event?.sourceCapabilities?.firesTouchEvents || window.matchMedia('(hover: none)').matches) return
     const rect = rowEl.getBoundingClientRect()
     if (Math.max(rect.left, window.innerWidth - rect.right) < flyoutMinWidth + flyoutGap + VIEWPORT_PADDING) return
     hoveredRow = { key: fieldKey, el: rowEl }
@@ -504,15 +505,19 @@ export function useFilterMenuFlyout(options = {}) {
     closeMain()
   }
 
+  function onDocumentFocusIn(event) {
+    if (isMainOpen.value && !flyoutContains(event.target)) closeMain()
+  }
+
   function onDocumentKeydown(event) {
     if (!isMainOpen.value) return
-    if (event.key !== 'Escape') return
+    if (event.key !== 'Escape' || event.defaultPrevented || isDatePickerOverlay(event.target)) return
     if (activeFlyoutKey.value) {
-      closeFlyout()
-      event.preventDefault()
-      return
+      closeFlyout({ restoreFocus: true })
+    } else {
+      closeMain()
+      rootEl.value?.querySelector('.filter-menu__trigger')?.focus()
     }
-    closeMain()
     event.preventDefault()
   }
 
@@ -528,6 +533,7 @@ export function useFilterMenuFlyout(options = {}) {
   onMounted(() => {
     document.addEventListener('mousedown', onDocumentMouseDown)
     document.addEventListener('keydown', onDocumentKeydown)
+    document.addEventListener('focusin', onDocumentFocusIn)
     document.addEventListener('pointermove', onDocumentPointerMove)
     window.addEventListener('resize', onWindowChange)
     window.addEventListener('scroll', onWindowChange, true)
@@ -536,6 +542,7 @@ export function useFilterMenuFlyout(options = {}) {
   onBeforeUnmount(() => {
     document.removeEventListener('mousedown', onDocumentMouseDown)
     document.removeEventListener('keydown', onDocumentKeydown)
+    document.removeEventListener('focusin', onDocumentFocusIn)
     document.removeEventListener('pointermove', onDocumentPointerMove)
     window.removeEventListener('resize', onWindowChange)
     window.removeEventListener('scroll', onWindowChange, true)

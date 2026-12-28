@@ -16,14 +16,8 @@ const { t } = useAppI18n()
 const executingId = ref('')
 const toast = useToast()
 
-const STYLE_CLASS = {
-  primary: 'btn-primary',
-  secondary: 'btn-outline-secondary',
-  danger: 'btn-outline-danger',
-}
-
 function btnClass(style) {
-  return `btn btn-sm ${STYLE_CLASS[style] || STYLE_CLASS.secondary}`
+  return ['primary', 'danger'].includes(style) ? 'ui-btn--' + style : 'ui-btn--secondary'
 }
 
 function hasPendingActions(item) {
@@ -61,7 +55,7 @@ async function runAction(actionId) {
 
 <template>
   <div v-if="hasPendingActions(notification)" class="notification-actions" @click.stop>
-    <button v-for="action in notification.actions" :key="action.id" type="button" :class="btnClass(action.style)" :disabled="Boolean(executingId)" @click="runAction(action.id)">
+    <button v-for="action in notification.actions" :key="action.id" type="button" class="ui-btn" :class="btnClass(action.style)" :disabled="Boolean(executingId)" @click="runAction(action.id)">
       <span v-if="executingId === action.id" class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"/>
       <span>{{ executingId === action.id ? t('common.loading') : action.label }}</span>
     </button>

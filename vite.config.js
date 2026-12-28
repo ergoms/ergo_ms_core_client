@@ -732,7 +732,7 @@ function pdfjsWasmFile(urlPath) {
   if (!urlPath.startsWith(`${PDFJS_WASM_PUBLIC_PATH}/`)) {
     return null
   }
-  let name = ''
+  let name
   try {
     name = decodeURIComponent(urlPath.slice(PDFJS_WASM_PUBLIC_PATH.length + 1))
   } catch {

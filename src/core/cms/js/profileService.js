@@ -35,60 +35,27 @@ function validateBirthDate(value) {
   return ''
 }
 
+export const BIO_MAX_LENGTH = 500
+
 export const profileService = {
-  // Получить полный профиль пользователя
   async getProfile() {
-    try {
-      const response = await apiClient.get(endpoints.auth.profile)
-      return response.data
-    } catch (error) {
-      logError('Ошибка получения профиля:', error)
-      throw error
-    }
+    return (await apiClient.get(endpoints.auth.profile)).data
   },
 
-  // Обновить профиль пользователя
   async updateProfile(profileData) {
-    try {
-      const response = await apiClient.put(endpoints.auth.profile, profileData)
-      return response.data
-    } catch (error) {
-      logError('Ошибка обновления профиля:', error)
-      throw error
-    }
+    return (await apiClient.put(endpoints.auth.profile, profileData)).data
   },
 
-  // Смена пароля
   async changePassword(passwordData) {
-    try {
-      const response = await apiClient.post(endpoints.auth.changePassword, passwordData)
-      return response.data
-    } catch (error) {
-      logError('Ошибка смены пароля:', error)
-      throw error
-    }
+    return (await apiClient.post(endpoints.auth.changePassword, passwordData)).data
   },
 
-  // Получить список устройств пользователя
   async getDevices() {
-    try {
-      const response = await apiClient.get(endpoints.auth.devices)
-      return response.data
-    } catch (error) {
-      logError('Ошибка получения списка устройств:', error)
-      throw error
-    }
+    return (await apiClient.get(endpoints.auth.devices)).data
   },
 
-  // Удалить устройство (завершить сессию на устройстве)
   async deleteDevice(deviceId) {
-    try {
-      const response = await apiClient.delete(endpoints.auth.deleteDevice(deviceId))
-      return response.data
-    } catch (error) {
-      logError('Ошибка удаления устройства:', error)
-      throw error
-    }
+    return (await apiClient.delete(endpoints.auth.deleteDevice(deviceId))).data
   },
 
   // Форматирование данных профиля для отображения
@@ -159,7 +126,7 @@ export const profileService = {
       formattedCreatedAt: formatDateTime(device.created_at) || '—',
       subtitle: [deviceTypeDisplay, browser, os !== 'Неизвестно' ? os : null]
         .filter(Boolean)
-        .join(' · '),
+        .join(', '),
       locationLine: location || null,
     }
   },
@@ -172,7 +139,7 @@ export const profileService = {
       'mobile': 'Smartphone',
       'tablet': 'Tablet'
     }
-    return iconMap[deviceType] || 'Monitor'
+    return iconMap[deviceType] || 'Globe'
   },
 
   // Валидация данных профиля
@@ -181,17 +148,17 @@ export const profileService = {
 
     // Проверка email
     if (profileData.email && !/\S+@\S+\.\S+/.test(profileData.email)) {
-      errors.email = 'Некорректный формат email'
+      errors.email = tGlobal('settings.profile.emailInvalid')
     }
 
     // Проверка телефона
     if (profileData.phone && !/^[+]?[\d\s().-]{7,20}$/.test(String(profileData.phone).replace(/\s/g, ''))) {
-      errors.phone = 'Некорректный формат телефона'
+      errors.phone = tGlobal('settings.profile.phoneInvalid')
     }
 
     // Проверка био
-    if (profileData.bio && profileData.bio.length > 500) {
-      errors.bio = 'Описание не должно превышать 500 символов'
+    if (profileData.bio && profileData.bio.length > BIO_MAX_LENGTH) {
+      errors.bio = tGlobal('settings.profile.bioTooLong', { limit: BIO_MAX_LENGTH })
     }
 
     if (profileData.birth_date) {

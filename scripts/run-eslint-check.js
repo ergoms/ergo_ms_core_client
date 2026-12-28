@@ -102,4 +102,5 @@ if (reportJson) {
   }
 }
 
-process.exit(result.status ?? 1)
+// При выводе в канал Node дописывает большой отчёт асинхронно.
+process.exitCode = result.status ?? 1

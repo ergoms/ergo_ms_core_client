@@ -199,9 +199,9 @@ onBeforeUnmount(() => {
       :aria-labelledby="rootAriaLabelledby"
       :aria-label="rootAriaLabel"
       :style="standaloneRootStyle"
-      @mousedown.self="onBackdropClick"
+      @pointerdown.self="onBackdropClick"
     >
-      <div class="modal-dialog mc-standalone__dialog" :class="dialogComputedClass" :style="dialogStyle" @mousedown.stop>
+      <div class="modal-dialog mc-standalone__dialog" :class="dialogComputedClass" :style="dialogStyle">
         <div class="modal-content">
           <div v-if="showTitle" class="modal-header">
             <h1 class="modal-title fs-5 d-flex align-items-center gap-2" :id="titleId">

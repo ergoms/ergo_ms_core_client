@@ -1,4 +1,4 @@
-import { computed, nextTick, onScopeDispose, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 function readQueryValue(raw, rule) {
@@ -78,14 +78,16 @@ function areStatesEqual(left, right, schema) {
 }
 
 /**
- * Синхронизация состояния list-фильтров с route.query.
+ * Состояние фильтров в route.query. Встроенные панели могут хранить его
+ * локально (syncRouteQuery: false), сохраняя правила сброса и смены страниц.
  *
  * @param {Record<string, { default: unknown, type?: 'string'|'number', enum?: string[], min?: number, serialize?: Function, deserialize?: Function }>} schema
- * @param {{ debounceKeys?: string[], debounceMs?: number, replace?: boolean, preserveKeys?: string[], resetPageOnChange?: boolean, pageKey?: string }} [options]
+ * @param {{ syncRouteQuery?: boolean, debounceKeys?: string[], debounceMs?: number, replace?: boolean, preserveKeys?: string[], resetPageOnChange?: boolean, pageKey?: string }} [options]
  */
 export function useRouteQueryState(schema, options = {}) {
-  const route = useRoute()
-  const router = useRouter()
+  const syncRouteQuery = options.syncRouteQuery !== false
+  const route = syncRouteQuery ? useRoute() : null
+  const router = syncRouteQuery ? useRouter() : null
 
   const {
     debounceKeys = [],
@@ -96,33 +98,28 @@ export function useRouteQueryState(schema, options = {}) {
     pageKey = 'page',
   } = options
 
-  const debounceTimers = new Map()
-  let pendingPatch = null
+  let pending = null
   let suppressWatchDepth = 0
 
-  const state = computed(() => parseQueryState(route.query, schema))
+  const state = route ? computed(() => parseQueryState(route.query, schema)) : ref(parseQueryState({}, schema))
 
-  function clearDebounceTimers() {
-    for (const timer of debounceTimers.values()) {
-      clearTimeout(timer)
-    }
-    debounceTimers.clear()
-    pendingPatch = null
+  function cancelPending() {
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pending.resolve()
+    pending = null
   }
 
+  if (route) watch(() => route.fullPath, cancelPending, { flush: 'sync' })
+
   function navigateWithState(nextState) {
+    if (!route) {
+      state.value = nextState
+      return
+    }
     const query = buildQueryFromState(nextState, schema, preserveKeys, route.query)
     const method = replace ? 'replace' : 'push'
     return router[method]({ path: route.path, query })
-  }
-
-  function flushPendingPatch(options = {}) {
-    if (!pendingPatch) {
-      return Promise.resolve()
-    }
-    const patch = pendingPatch
-    pendingPatch = null
-    return applyNavigate({ ...state.value, ...patch }, options)
   }
 
   async function applyNavigate(nextState, { silent = false } = {}) {
@@ -143,7 +140,15 @@ export function useRouteQueryState(schema, options = {}) {
   }
 
   function patchState(partial, { immediate = false, silent = false } = {}) {
-    const merged = { ...state.value, ...partial }
+    // Номер страницы от прежнего ответа не должен подавить ввод нового фильтра.
+    if (pending && silent && Object.keys(partial).every((key) => key === pageKey)) {
+      const queued = pending
+      cancelPending()
+      return applyNavigate(queued.patch, { silent: queued.silent })
+    }
+
+    const merged = { ...state.value, ...pending?.patch, ...partial }
+    cancelPending()
 
     const changedFilterKeys = Object.keys(partial).filter((key) => key !== pageKey)
     if (
@@ -160,29 +165,15 @@ export function useRouteQueryState(schema, options = {}) {
     }
 
     const shouldDebounce = !immediate && changedFilterKeys.some((key) => debounceKeys.includes(key))
-    if (shouldDebounce) {
-      pendingPatch = { ...(pendingPatch || {}), ...partial }
-      if (resetPageOnChange && pageKey in schema && changedFilterKeys.length > 0) {
-        pendingPatch[pageKey] = schema[pageKey].default
-      }
+    if (!shouldDebounce) return applyNavigate(merged, { silent })
 
-      const debounceKey = changedFilterKeys.find((key) => debounceKeys.includes(key)) || 'patch'
-      if (debounceTimers.has(debounceKey)) {
-        clearTimeout(debounceTimers.get(debounceKey))
-      }
-
-      return new Promise((resolve) => {
-        const timer = setTimeout(async () => {
-          debounceTimers.delete(debounceKey)
-          await flushPendingPatch({ silent })
-          resolve()
-        }, debounceMs)
-        debounceTimers.set(debounceKey, timer)
-      })
-    }
-
-    pendingPatch = null
-    return applyNavigate(merged, { silent })
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending = null
+        applyNavigate(merged, { silent }).then(resolve, reject)
+      }, debounceMs)
+      pending = { patch: merged, resolve, timer, silent }
+    })
   }
 
   function resetState() {
@@ -208,9 +199,7 @@ export function useRouteQueryState(schema, options = {}) {
     )
   }
 
-  onScopeDispose(() => {
-    clearDebounceTimers()
-  })
+  onScopeDispose(cancelPending)
 
   return {
     state,

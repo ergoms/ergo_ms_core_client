@@ -1,27 +1,30 @@
 <template>
   <div ref="rootEl" class="filter-menu">
     <label v-if="label" class="form-label mb-1" :for="triggerId">{{ label }}</label>
-    <button :id="triggerId" type="button" class="btn w-100 d-flex align-items-center justify-content-between filter-menu__trigger" :class="{ 'filter-menu__trigger--open': isMainOpen }" :disabled="disabled" :aria-label="label || triggerText" :aria-expanded="isMainOpen" :aria-controls="panelId" aria-haspopup="menu" @click="toggleMain">
+    <button :id="triggerId" type="button" class="btn w-100 d-flex align-items-center justify-content-between filter-menu__trigger" :class="{ 'filter-menu__trigger--open': isMainOpen }" :disabled="disabled" :aria-label="label || triggerText" :aria-expanded="isMainOpen" :aria-controls="panelId" @click="onTriggerClick" @keydown.down.prevent="openFirstRow">
       <span class="filter-menu__trigger-label">{{ triggerText }}</span>
       <ChevronDown class="filter-menu__trigger-chevron" :class="{ 'filter-menu__trigger-chevron--open': isMainOpen }" aria-hidden="true" />
     </button>
 
     <Teleport to="body">
-      <div v-if="isMainOpen" :id="panelId" ref="mainPanelEl" class="filter-menu__panel dropdown-menu show fixed-menu" role="menu" v-csp-style="mainPanelStyle" data-filter-menu-panel @mousedown.stop>
+      <div v-if="isMainOpen" :id="panelId" ref="mainPanelEl" class="filter-menu__panel dropdown-menu show fixed-menu" role="group" :aria-labelledby="triggerId" v-csp-style="mainPanelStyle" data-filter-menu-panel @mousedown.stop>
         <ul class="filter-menu__list">
           <template v-for="field in fields" :key="fieldKey(field)">
             <li v-if="field.type === 'heading'" class="filter-menu__heading">
               {{ field.label }}
             </li>
             <li v-else-if="isInteractiveField(field)">
-              <button type="button" class="filter-menu__row" :class="{ 'filter-menu__row--active': activeFlyoutKey === field.key }" :data-field-key="field.key" @mouseenter="onRowEnter(field.key, $event.currentTarget, $event)" @mouseleave="onRowLeave($event)" @click.stop="onRowClick(field, $event)">
-                <span class="filter-menu__row-label" @mouseenter="onTruncatedLabelEnter($event, field.label)" @mouseleave="onTruncatedLabelLeave">{{ field.label }}</span>
-                <span class="filter-menu__row-value text-muted">
-                  <span v-if="field.showOptionAvatars && getOptionAvatarProps(getSelectedOption(field))" class="filter-menu__row-value-with-avatar">
-                    <UserAvatar v-bind="getOptionAvatarProps(getSelectedOption(field))" :size="18"/>
-                    <span class="filter-menu__row-value-text" @mouseenter="onTruncatedLabelEnter($event, getFieldDisplayValue(field))" @mouseleave="onTruncatedLabelLeave">{{ getFieldDisplayValue(field) }}</span>
-                  </span>
-                  <span v-else class="filter-menu__row-value-text" @mouseenter="onTruncatedLabelEnter($event, getFieldDisplayValue(field))" @mouseleave="onTruncatedLabelLeave">{{ getFieldDisplayValue(field) }}</span>
+              <button type="button" class="filter-menu__row" :class="{ 'filter-menu__row--active': activeFlyoutKey === field.key }" :data-field-key="field.key" :aria-expanded="activeFlyoutKey === field.key"
+                @pointerenter="onRowEnter(field.key, $event.currentTarget, $event)" @pointerleave="onRowLeave"
+                @keydown.right.prevent="onRowClick(field, $event)" @click.stop="onRowClick(field, $event)">
+                <HoverTooltip class="filter-menu__tooltip" :text="field.label" only-when-truncated>
+                  <span class="filter-menu__row-label">{{ field.label }}</span>
+                </HoverTooltip>
+                <span class="filter-menu__row-value text-muted" :class="{ 'filter-menu__row-value-with-avatar': field.showOptionAvatars }">
+                  <UserAvatar v-if="field.showOptionAvatars && getOptionAvatarProps(getSelectedOption(field))" v-bind="getOptionAvatarProps(getSelectedOption(field))" :size="18"/>
+                  <HoverTooltip class="filter-menu__tooltip" :text="displayValues.get(field)" only-when-truncated>
+                    <span class="filter-menu__row-value-text">{{ displayValues.get(field) }}</span>
+                  </HoverTooltip>
                 </span>
                 <ChevronRight class="filter-menu__row-chevron" :size="16" />
               </button>
@@ -36,32 +39,37 @@
         </div>
       </div>
 
-      <div v-if="isMainOpen && activeFlyoutKey && activeField" ref="flyoutPanelEl" class="filter-menu__flyout dropdown-menu show fixed-menu" v-csp-style="flyoutPanelStyle" data-filter-menu-flyout @mousedown.stop @mouseenter="onFlyoutEnter" @mouseleave="onFlyoutLeave">
+      <div v-if="isMainOpen && activeFlyoutKey && activeField" ref="flyoutPanelEl" class="filter-menu__flyout dropdown-menu show fixed-menu" v-csp-style="flyoutPanelStyle" data-filter-menu-flyout @mousedown.stop @pointerenter="onFlyoutEnter" @pointerleave="onFlyoutLeave">
         <template v-if="activeField.type === 'select'">
-          <input v-if="activeField.searchable" ref="flyoutSearchEl" v-model="flyoutSearchQuery" type="text" class="filter-menu__search select-box-search" :placeholder="t('components.searchInput.placeholder')" autocomplete="off" @mousedown.stop/>
+          <SearchInput v-if="activeField.searchable" ref="flyoutSearchEl" v-model="flyoutSearchQuery" layout="fill" class="filter-menu__search" @keydown="onOptionKeydown"/>
           <p v-if="flyoutSearchHint" class="filter-menu__search-hint">{{ flyoutSearchHint }}</p>
-          <ul ref="flyoutListEl" class="dropdown-menu-list" @scroll="onFlyoutListScroll">
+          <ul ref="flyoutListEl" class="dropdown-menu-list" :aria-label="activeField.label" @scroll="requestMoreIfNearEnd">
             <li v-if="!activeField.multiple && activeField.includeAllOption !== false && !flyoutSearchActive">
-              <a href="#" class="dropdown-item" :class="{ active: isEmptyValue(activeField.key) }" @click.prevent="chooseSelectValue(activeField, null)">
+              <button type="button" class="dropdown-item" :class="{ active: isEmptyValue(activeField) }" :aria-pressed="isEmptyValue(activeField)"
+                @keydown="onOptionKeydown" @click="chooseSelectValue(activeField, null)">
                 {{ activeField.allLabel || t('components.selectBox.all') }}
-              </a>
+              </button>
             </li>
             <li v-for="opt in filteredFlyoutOptions" :key="opt.key">
-              <a href="#" class="dropdown-item" :class="{ active: isSelectValueActive(activeField, opt.value), 'filter-menu__option--multiple': activeField.multiple, 'filter-menu__option-with-avatar': activeField.showOptionAvatars && getOptionAvatarProps(opt) }" @click.prevent="chooseSelectValue(activeField, opt.value)">
-                <input v-if="activeField.multiple && activeField.showCheckboxesWhenMultiple !== false" type="checkbox" class="form-check-input filter-menu__option-checkbox" :checked="isSelectValueActive(activeField, opt.value)" tabindex="-1" @click.prevent/>
+              <button type="button" class="dropdown-item" :aria-pressed="isSelectValueActive(activeField, opt.value)"
+                :class="{ active: isSelectValueActive(activeField, opt.value), 'filter-menu__option--multiple': activeField.multiple, 'filter-menu__option-with-avatar': activeField.showOptionAvatars && getOptionAvatarProps(opt) }"
+                @keydown="onOptionKeydown" @click="chooseSelectValue(activeField, opt.value)">
+                <SelectOptionMark v-if="activeField.multiple && activeField.showCheckboxesWhenMultiple !== false" class="filter-menu__option-checkbox" :checked="isSelectValueActive(activeField, opt.value)"/>
                 <UserAvatar v-if="activeField.showOptionAvatars && getOptionAvatarProps(opt)" v-bind="getOptionAvatarProps(opt)" :size="24"/>
-                <span class="filter-menu__option-label" @mouseenter="onTruncatedLabelEnter($event, opt.label)" @mouseleave="onTruncatedLabelLeave">{{ opt.label }}</span>
-              </a>
+                <HoverTooltip class="filter-menu__tooltip" :text="opt.label" only-when-truncated>
+                  <span class="filter-menu__option-label">{{ opt.label }}</span>
+                </HoverTooltip>
+              </button>
             </li>
           </ul>
         </template>
 
         <template v-else-if="activeField.type === 'date'">
           <div class="filter-menu__date-body">
-            <label :for="`filter-menu-date-${activeField.key}`" class="form-label mb-1">
+            <label :for="dateInputId" class="form-label mb-1">
               {{ activeField.label }}
             </label>
-            <DatePicker :id="`filter-menu-date-${activeField.key}`" :model-value="getFieldRawValue(activeField.key)" @update:model-value="onDateChange(activeField, $event)" @focusin="pinActiveFlyout"/>
+            <DatePicker :id="dateInputId" :model-value="getFieldRawValue(activeField.key)" @update:model-value="onDateChange(activeField, $event)" @focusin="pinActiveFlyout"/>
           </div>
         </template>
       </div>
@@ -73,12 +81,14 @@
 import { computed, defineAsyncComponent, ref, watch, nextTick, onBeforeUnmount, useId } from 'vue'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
 import UserAvatar from '@/components/UserAvatar.vue'
-
-const DatePicker = defineAsyncComponent(() => import('@/components/DatePicker.vue'))
-import { hideHoverTooltipForOwner, showHoverTooltip, } from '@/js/utils/hoverTooltipLayer.js'
+import HoverTooltip from '@/components/HoverTooltip.vue'
+import SearchInput from '@/components/SearchInput.vue'
+import SelectOptionMark from '@/components/SelectOptionMark.vue'
+import { fieldOptions, filterOptionsView, isEmptySelection, nextOptionIndex, selectionLabel, toggleSelection, valuesAreEqual } from '@/js/utils/selectOptions.js'
 import { useFilterMenuFlyout } from '@/composables/useFilterMenuFlyout.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 
+const DatePicker = defineAsyncComponent(() => import('@/components/DatePicker.vue'))
 const { t } = useAppI18n()
 
 const props = defineProps({
@@ -111,6 +121,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'apply', 'reset', 'flyout-search', 'flyout-more'])
 
 const triggerId = useId()
+const dateInputId = useId()
 const panelId = computed(() => `${triggerId}-panel`)
 
 const {
@@ -122,6 +133,7 @@ const {
   mainPanelStyle,
   flyoutPanelStyle,
   toggleMain,
+  closeMain,
   openFlyout,
   closeFlyout,
   pinActiveFlyout,
@@ -168,58 +180,13 @@ const flyoutSearchActive = computed(() =>
   Boolean(activeField.value?.searchable && flyoutSearchQuery.value.trim()),
 )
 
-function optionMatchesQuery(opt, query) {
-  const raw = opt.raw
-  const haystack = String(
-    (typeof raw === 'object' && raw !== null && raw.searchLabel) || opt.label || '',
-  ).toLowerCase()
-  return haystack.includes(query)
-}
-
-function pinSelectedOptions(field, options, query) {
-  if (query || !isFieldMultiple(field)) return options
-  const current = props.modelValue?.[field.key]
-  if (!Array.isArray(current) || current.length === 0) return options
-  const present = new Set(options.map((opt) => String(opt.value)))
-  const pinned = current
-    .filter((value) => value && !present.has(String(value)))
-    .map((value) => ({ key: toOptionKey(value), value, label: String(value), raw: value }))
-  return pinned.length ? [...pinned, ...options] : options
-}
-
-function selectedFlyoutOptions(field, options) {
-  if (!isFieldMultiple(field)) return []
-  const current = props.modelValue?.[field.key]
-  if (!Array.isArray(current) || current.length === 0) return []
-  return options.filter((opt) => current.some((item) => valuesAreEqual(item, opt.value)))
-}
-
 const flyoutSelectView = computed(() => {
   const field = activeField.value
-  if (!field || field.type !== 'select') return { options: [], hint: '' }
-  const options = normalizeSelectOptions(field)
-  const query = flyoutSearchQuery.value.trim().toLowerCase()
-  const minLength = Number(field.searchMinLength) || 0
-  const limit = Number(field.searchLimit) || 0
-  if (field.incremental) {
-    return { options: pinSelectedOptions(field, options, query), hint: '' }
-  }
-  if (minLength && query.length < minLength) {
-    return { options: selectedFlyoutOptions(field, options), hint: field.searchHint || '' }
-  }
-  const matched = query ? options.filter((opt) => optionMatchesQuery(opt, query)) : options
-  if (limit && matched.length > limit) {
-    return { options: matched.slice(0, limit), hint: field.searchLimitHint || '' }
-  }
-  return { options: matched, hint: '' }
+  return filterOptionsView(field, props.modelValue?.[field?.key], flyoutSearchQuery.value)
 })
 
 const filteredFlyoutOptions = computed(() => flyoutSelectView.value.options)
 const flyoutSearchHint = computed(() => flyoutSelectView.value.hint)
-
-function emitFlyoutSearch(key, query) {
-  emit('flyout-search', { key, query })
-}
 
 function requestMoreIfNearEnd() {
   const field = activeField.value
@@ -230,24 +197,46 @@ function requestMoreIfNearEnd() {
   emit('flyout-more', { key: field.key, query: flyoutSearchQuery.value.trim() })
 }
 
-function onFlyoutListScroll() {
-  requestMoreIfNearEnd()
+function focusFirstRow() {
+  nextTick(() => mainPanelEl.value?.querySelector('.filter-menu__row')?.focus())
 }
 
+function openFirstRow() {
+  if (!isMainOpen.value) toggleMain()
+  focusFirstRow()
+}
+
+function onTriggerClick(event) {
+  toggleMain()
+  if (event.detail === 0 && isMainOpen.value) focusFirstRow()
+}
+
+function onOptionKeydown(event) {
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.target.tagName === 'INPUT' && !['ArrowDown', 'ArrowUp'].includes(event.key)) return
+  const options = [...flyoutListEl.value.querySelectorAll('button.dropdown-item')]
+  const index = nextOptionIndex(event.key, options.indexOf(event.target), options.length)
+  if (index === null) return
+  event.preventDefault()
+  event.stopPropagation()
+  pinActiveFlyout()
+  options[index].focus()
+}
+
+watch(() => props.disabled, (disabled) => { if (disabled) closeMain() })
+
 watch(activeFlyoutKey, (key) => {
-  const field = props.fields.find((item) => item.type !== 'heading' && item.key === key) || null
+  const field = activeField.value
   clearTimeout(searchTimer)
   searchGeneration += 1
   suppressSearchEmit = true
   flyoutSearchQuery.value = ''
   suppressSearchEmit = false
   moreRequested.value = false
-  if (field?.incremental) emitFlyoutSearch(field.key, '')
+  if (field?.incremental) emit('flyout-search', { key: field.key, query: '' })
   if (!key) return
   nextTick(() => {
-    if (activeField.value?.searchable) {
-      flyoutSearchEl.value?.focus()
-    }
+    if (activeField.value?.searchable) flyoutSearchEl.value?.focus()
   })
 })
 
@@ -259,7 +248,7 @@ watch(flyoutSearchQuery, (value) => {
   searchTimer = setTimeout(() => {
     if (generation !== searchGeneration) return
     moreRequested.value = false
-    emitFlyoutSearch(field.key, value.trim())
+    emit('flyout-search', { key: field.key, query: value.trim() })
   }, 250)
 }, { flush: 'sync' })
 
@@ -288,18 +277,12 @@ function isInteractiveField(field) {
   return field.type === 'select' || field.type === 'date'
 }
 
-function getFieldByKey(key) {
-  return props.fields.find((field) => field.key === key) || null
-}
-
 function isFieldMultiple(field) {
   return Boolean(field?.type === 'select' && field.multiple)
 }
 
 function normalizeStoredSelectValue(field, value) {
-  if (value === null || value === undefined || value === '') {
-    return null
-  }
+  if (isEmptySelection(value)) return null
   if (field?.castToNumber) {
     const num = Number(value)
     return Number.isNaN(num) ? value : num
@@ -307,18 +290,14 @@ function normalizeStoredSelectValue(field, value) {
   return value
 }
 
-function isEmptyValue(key) {
-  const value = props.modelValue?.[key]
-  const field = getFieldByKey(key)
-  if (isFieldMultiple(field)) {
-    return !Array.isArray(value) || value.length === 0
-  }
-  return value === null || value === undefined || value === ''
+function isEmptyValue(field) {
+  const value = props.modelValue?.[field.key]
+  return isFieldMultiple(field) ? !Array.isArray(value) || !value.length : isEmptySelection(value)
 }
 
 function isCountableActiveField(field) {
   if (!field || field.type === 'heading') return false
-  if (isEmptyValue(field.key)) {
+  if (isEmptyValue(field)) {
     const value = props.modelValue?.[field.key]
     return isFieldMultiple(field) && Array.isArray(value) && Array.isArray(field.defaultValue) && field.defaultValue.length > 0
   }
@@ -327,31 +306,13 @@ function isCountableActiveField(field) {
 }
 
 function getFieldRawValue(key) {
-  const value = props.modelValue?.[key]
-  if (value === null || value === undefined) return ''
-  return String(value)
-}
-
-function toOptionKey(value) {
-  if (value === null || value === undefined) return 'null'
-  return `${typeof value}:${String(value)}`
-}
-
-function normalizeSelectOptions(field) {
-  const valueKey = field.valueKey || 'value'
-  const labelKey = field.labelKey || 'label'
-  return (field.options || []).map((raw) => {
-    const isObject = typeof raw === 'object' && raw !== null
-    const value = isObject ? raw[valueKey] : raw
-    const label = isObject ? (raw[labelKey] ?? String(value ?? '')) : String(raw ?? '')
-    return { key: toOptionKey(value), value, label, raw }
-  })
+  return String(props.modelValue?.[key] ?? '')
 }
 
 function getSelectedOption(field) {
-  if (!field || field.type !== 'select' || isEmptyValue(field.key)) return null
+  if (!field || field.type !== 'select' || isEmptyValue(field)) return null
   const value = props.modelValue[field.key]
-  return normalizeSelectOptions(field).find((opt) => valuesAreEqual(opt.value, value)) || null
+  return fieldOptions(field).find((opt) => valuesAreEqual(opt.value, value)) || null
 }
 
 function getOptionAvatarProps(opt) {
@@ -369,8 +330,12 @@ function getOptionAvatarProps(opt) {
   }
 }
 
+const displayValues = computed(() => new Map(
+  props.fields.filter(isInteractiveField).map((field) => [field, getFieldDisplayValue(field)]),
+))
+
 function getFieldDisplayValue(field) {
-  if (isEmptyValue(field.key)) {
+  if (isEmptyValue(field)) {
     if (field.type === 'select' && field.includeAllOption !== false) {
       return field.allLabel || t('components.selectBox.all')
     }
@@ -383,36 +348,17 @@ function getFieldDisplayValue(field) {
 
   if (field.type === 'select') {
     const value = props.modelValue[field.key]
-    if (isFieldMultiple(field)) {
-      if (!Array.isArray(value) || value.length === 0) {
-        return field.allLabel || t('components.selectBox.all')
-      }
-      if (field.multipleLabelFormat === 'count') {
-        return t('components.selectBox.selectedCount', { count: value.length })
-      }
-      const labels = value.map((item) => {
-        const found = normalizeSelectOptions(field).find((opt) => valuesAreEqual(opt.value, item))
-        return found?.label || String(item)
-      })
-      return labels.join(', ')
+    if (isFieldMultiple(field) && field.multipleLabelFormat === 'count') {
+      return t('components.selectBox.selectedCount', { count: value.length })
     }
-    const found = normalizeSelectOptions(field).find((opt) => valuesAreEqual(opt.value, value))
-    return found?.label || String(value)
+    return selectionLabel(fieldOptions(field), value, field.multiple)
   }
 
   return String(props.modelValue[field.key])
 }
 
-function valuesAreEqual(a, b) {
-  if (a === b) return true
-  if (a == null || b == null) return false
-  return String(a) === String(b)
-}
-
 function isSelectValueActive(field, value) {
-  if (value === null || value === undefined) {
-    return isEmptyValue(field.key)
-  }
+  if (value == null) return isEmptyValue(field)
   if (isFieldMultiple(field)) {
     const current = props.modelValue[field.key]
     if (!Array.isArray(current)) return false
@@ -435,33 +381,13 @@ function emitApplyIfNeeded() {
 }
 
 function chooseSelectValue(field, value) {
+  const normalized = normalizeStoredSelectValue(field, value)
   if (isFieldMultiple(field)) {
-    if (value === null || value === undefined) {
-      patchModelValue(field.key, [])
-      emitApplyIfNeeded()
-      return
-    }
-
-    const current = Array.isArray(props.modelValue[field.key])
-      ? [...props.modelValue[field.key]]
-      : []
-    const normalized = normalizeStoredSelectValue(field, value)
-    const existingIndex = current.findIndex((item) => valuesAreEqual(item, normalized))
-
-    if (existingIndex >= 0) {
-      current.splice(existingIndex, 1)
-    } else if (normalized !== null) {
-      current.push(normalized)
-    }
-
-    patchModelValue(field.key, current)
-    emitApplyIfNeeded()
-    return
+    patchModelValue(field.key, normalized === null ? [] : toggleSelection(props.modelValue[field.key], normalized))
+  } else {
+    patchModelValue(field.key, normalized ?? '')
+    closeFlyout({ restoreFocus: true })
   }
-
-  const nextValue = value === null || value === undefined ? '' : value
-  patchModelValue(field.key, nextValue)
-  closeFlyout()
   emitApplyIfNeeded()
 }
 
@@ -473,6 +399,12 @@ function onDateChange(field, value) {
 function onRowClick(field, event) {
   if (!isInteractiveField(field)) return
   openFlyout(field.key, event.currentTarget, { pin: true })
+  if (event.detail === 0 || event.type === 'keydown') {
+    nextTick(() => {
+      if (field.searchable) flyoutSearchEl.value?.focus()
+      else flyoutPanelEl.value?.querySelector('button.dropdown-item, input')?.focus()
+    })
+  }
 }
 
 function handleReset() {
@@ -492,36 +424,7 @@ function handleReset() {
   }
 }
 
-function hideTruncatedLabelTooltip() {
-  hideHoverTooltipForOwner(hideTruncatedLabelTooltip)
-}
-
-function isLabelTruncated(el) {
-  return el instanceof HTMLElement && el.scrollWidth > el.clientWidth + 1
-}
-
-function onTruncatedLabelEnter(event, text) {
-  const el = event.currentTarget
-  if (!isLabelTruncated(el)) {
-    hideTruncatedLabelTooltip()
-    return
-  }
-  showHoverTooltip({
-    ownerHide: hideTruncatedLabelTooltip,
-    text,
-    variant: 'default',
-    wrap: false,
-    triggerRect: el.getBoundingClientRect(),
-  })
-}
-
-function onTruncatedLabelLeave() {
-  hideTruncatedLabelTooltip()
-}
-
-onBeforeUnmount(() => {
-  hideTruncatedLabelTooltip()
-})
+onBeforeUnmount(() => clearTimeout(searchTimer))
 </script>
 
 <style scoped lang="scss">
@@ -757,25 +660,15 @@ onBeforeUnmount(() => {
   overflow-wrap: break-word;
 }
 
-.filter-menu__option-checkbox {
-  flex: 0 0 auto;
-  width: 1em;
-  height: 1em;
-  min-width: 1em;
-  margin: 0;
-  pointer-events: none;
-  cursor: pointer;
-  border-color: var(--color-border, var(--bs-border-color));
-  background-color: var(--color-primary-background, var(--bs-body-bg));
+.filter-menu__panel .filter-menu__tooltip,
+.filter-menu__flyout .filter-menu__tooltip {
+  display: contents;
+}
 
-  &:checked {
-    background-color: var(--color-accent, var(--bs-primary));
-    border-color: var(--color-accent, var(--bs-primary));
-  }
-
-  &:focus {
-    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--color-accent, var(--bs-primary)) 25%, transparent);
-  }
+.filter-menu__panel .filter-menu__row:focus-visible,
+.filter-menu__flyout .dropdown-item:focus-visible {
+  outline: 2px solid var(--color-accent, var(--bs-primary));
+  outline-offset: -2px;
 }
 
 .filter-menu__row-value-with-avatar {
@@ -794,22 +687,10 @@ onBeforeUnmount(() => {
   font-size: 0.8125rem;
 }
 
-.filter-menu__search.select-box-search {
+.filter-menu__flyout .filter-menu__search {
   flex-shrink: 0;
-  padding: var(--select-box-item-padding-y, 0.375rem) var(--select-box-item-padding-x, 0.75rem);
-  border: none;
-  border-bottom: 1px solid var(--color-border);
-  border-radius: 0;
-  background-color: var(--color-primary-background);
-  color: var(--color-primary-text);
-  font-size: 1em;
-  line-height: 1.5;
-  outline: none;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.filter-menu__search.select-box-search::placeholder {
-  color: var(--color-secondary-text);
+  --search-input-font-size: 1em;
+  --search-input-border-radius: 0;
+  --search-input-padding-start-no-icon: var(--select-box-item-padding-x, 0.75rem);
 }
 </style>

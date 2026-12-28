@@ -1,14 +1,13 @@
 <script setup>
+import SettingsPanel from './SettingsPanel.vue'
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { Save } from '@lucide/vue'
 import LoadingContentArea from '@/components/LoadingContentArea.vue'
 import FormCard from '@/components/FormCard.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { useProfile } from '@/core/cms/js/profileService.js'
 import { useUserStore } from '@/core/cms/js/userStore.js'
 import { useToast } from '@/js/utils/toast.js'
-import { logError } from '@/js/utils/logError.js'
 import AvatarBlock from './AvatarBlock.vue'
 import UserProfileFields from './UserProfileFields.vue'
 import {
@@ -31,11 +30,10 @@ const { t } = useAppI18n()
 const router = useRouter()
 const toast = useToast()
 const userStore = useUserStore()
-const { updateProfile } = useProfile()
 
 const loading = ref(true)
-const savingMain = ref(false)
-const savingAdditional = ref(false)
+const savingSection = ref('')
+const busy = computed(() => Boolean(savingSection.value) || loading.value)
 const profileData = ref(null)
 const formData = ref({})
 const errors = ref({})
@@ -84,174 +82,102 @@ const fetchProfile = async () => {
   }
 }
 
-const saveSection = async (fields, savingRef, successMessage) => {
+const sections = computed(() => [
+  {
+    key: 'main',
+    fields: USER_PROFILE_MAIN_FIELDS,
+    editable: !identityReadonly.value,
+    success: t('settings.profile.updated'),
+  },
+  {
+    key: 'additional',
+    fields: identityReadonly.value
+      ? USER_PROFILE_SELF_EDITABLE_ADDITIONAL_FIELDS
+      : USER_PROFILE_ADDITIONAL_FIELDS,
+    editable: true,
+    success: t('settings.profile.additionalUpdated'),
+  },
+])
+
+async function saveSection({ key, fields, editable, success }) {
+  if (!editable || busy.value) return
+  const draft = { ...formData.value }
+  const payload = buildUserProfilePayload(draft, fields)
+  const validation = validateUserProfileData(payload)
+  for (const field of fields) delete errors.value[field]
+  if (!validation.isValid) {
+    Object.assign(errors.value, validation.errors)
+    return
+  }
+
+  savingSection.value = key
   try {
-    savingRef.value = true
-    errors.value = {}
-
-    const partialData = Object.fromEntries(fields.map((field) => [field, formData.value[field]]))
-    const validation = validateUserProfileData(partialData)
-    if (!validation.isValid) {
-      errors.value = validation.errors
-      return
+    const updated = await userStore.updateProfile(payload, { notify: false })
+    profileData.value = updated
+    const saved = mapUserProfileToFormData(updated)
+    // Пользователь мог продолжить ввод до завершения запроса.
+    for (const field of fields) {
+      if (formData.value[field] === draft[field]) formData.value[field] = saved[field]
     }
-
-    await updateProfile(buildUserProfilePayload(formData.value, fields))
-    await userStore.loadProfile(true)
-
-    if (userStore.profile) {
-      profileData.value = userStore.profile
-      formData.value = mapUserProfileToFormData(userStore.profile)
-    }
-
-    toast.success(successMessage)
+    toast.success(success)
   } catch (error) {
-    logError('Ошибка сохранения профиля:', error)
-
-    if (!applyProfileApiErrors(error, errors)) {
+    if (!applyProfileApiErrors(error, errors, fields)) {
       toast.error(error?.response?.data?.error || t('settings.profile.saveError'))
     }
   } finally {
-    savingRef.value = false
+    savingSection.value = ''
   }
 }
 
-const saveMainProfile = () =>
-  saveSection(USER_PROFILE_MAIN_FIELDS, savingMain, t('settings.profile.updated'))
-
-const saveAdditionalInfo = () =>
-  saveSection(
-    identityReadonly.value
-      ? USER_PROFILE_SELF_EDITABLE_ADDITIONAL_FIELDS
-      : USER_PROFILE_ADDITIONAL_FIELDS,
-    savingAdditional,
-    t('settings.profile.additionalUpdated'),
-  )
-
-onMounted(() => {
-  fetchProfile()
-})
+onMounted(fetchProfile)
 </script>
 
 <template>
-  <div class="settings-panel">
-    <h1 class="settings-panel__title">{{ t('settings.profile.title') }}</h1>
-
+  <SettingsPanel :title="t('settings.profile.title')">
     <LoadingContentArea :loading="loading" min-height="8rem">
-    <template v-if="profileData">
-      <FormCard>
-        <AvatarBlock :saving="savingMain || savingAdditional" />
-
-        <UserProfileFields
-          :fields="USER_PROFILE_MAIN_FIELDS"
-          v-model:form-data="formData"
-          :errors="errors"
-          id-prefix="profile"
-          :readonly-fields="identityReadonly ? USER_PROFILE_IDENTITY_FIELDS : []"
-        />
-
-        <template v-if="!identityReadonly" #footer>
-          <button
-            type="button"
-            class="btn btn-sm profile-card__save"
-            :disabled="savingMain || savingAdditional || loading"
-            @click="saveMainProfile"
-          >
-            <Save :size="16" class="profile-card__save-icon" />
-            <span v-if="savingMain">{{ t('settings.profile.saving') }}</span>
-            <span v-else>{{ t('common.save') }}</span>
-          </button>
+      <template v-if="profileData">
+        <template v-for="section in sections" :key="section.key">
+          <h2 v-if="section.key === 'additional'" class="h5 mt-4 mb-3">
+            {{ t('settings.profile.additionalTitle') }}
+          </h2>
+          <FormCard>
+            <AvatarBlock v-if="section.key === 'main'" :saving="busy" />
+            <UserProfileFields
+              v-model:form-data="formData" :fields="section.fields" :errors="errors"
+              id-prefix="profile" :readonly-fields="section.editable ? [] : USER_PROFILE_IDENTITY_FIELDS"
+            />
+            <template v-if="section.editable" #footer>
+              <button type="button" class="ui-btn ui-btn--primary" :disabled="busy" @click="saveSection(section)">
+                <Save :size="16" aria-hidden="true" />
+                {{ savingSection === section.key ? t('settings.profile.saving') : t('common.save') }}
+              </button>
+            </template>
+          </FormCard>
+          <ProfileChangeRequestBlock v-if="!section.editable" :profile-data="profileData" />
         </template>
-      </FormCard>
+      </template>
 
-      <ProfileChangeRequestBlock v-if="identityReadonly" :profile-data="profileData" />
-
-      <h1 class="settings-panel__title settings-panel__title--secondary">{{ t('settings.profile.additionalTitle') }}</h1>
-
-      <FormCard>
-        <UserProfileFields
-          :fields="identityReadonly ? USER_PROFILE_SELF_EDITABLE_ADDITIONAL_FIELDS : USER_PROFILE_ADDITIONAL_FIELDS"
-          v-model:form-data="formData"
-          :errors="errors"
-          id-prefix="profile"
-        />
-
-        <template #footer>
-          <button
-            type="button"
-            class="btn btn-sm profile-card__save"
-            :disabled="savingMain || savingAdditional || loading"
-            @click="saveAdditionalInfo"
-          >
-            <Save :size="16" class="profile-card__save-icon" />
-            <span v-if="savingAdditional">{{ t('settings.profile.saving') }}</span>
-            <span v-else>{{ t('common.save') }}</span>
-          </button>
-        </template>
-      </FormCard>
-    </template>
-
-    <div v-else class="profile-panel__empty text-center py-4">
-      <p class="text-muted mb-3">
-        {{ userStore.isAuthenticated ? t('settings.profile.loadFailed') : t('auth.start.subtitle') }}
-      </p>
-      <button
-        v-if="userStore.isAuthenticated"
-        type="button"
-        class="ui-btn ui-btn--primary"
-        @click="fetchProfile"
-      >
-        {{ t('settings.profile.tryAgain') }}
-      </button>
-      <button
-        v-else
-        type="button"
-        class="ui-btn ui-btn--primary"
-        @click="goToLogin"
-      >
-        {{ t('auth.login.submit') }}
-      </button>
-    </div>
+      <div v-else class="profile-panel__empty text-center py-4">
+        <p class="text-muted mb-3">
+          {{ userStore.isAuthenticated ? t('settings.profile.loadFailed') : t('auth.start.subtitle') }}
+        </p>
+        <button
+          v-if="userStore.isAuthenticated"
+          type="button"
+          class="ui-btn ui-btn--primary"
+          @click="fetchProfile"
+        >
+          {{ t('settings.profile.tryAgain') }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="ui-btn ui-btn--primary"
+          @click="goToLogin"
+        >
+          {{ t('auth.login.submit') }}
+        </button>
+      </div>
     </LoadingContentArea>
-  </div>
+  </SettingsPanel>
 </template>
-
-<style scoped lang="scss">
-.settings-panel {
-  width: 100%;
-}
-
-.settings-panel__title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--color-primary-text);
-  margin-bottom: 0.75rem;
-}
-
-.settings-panel__title--secondary {
-  margin-top: 1.25rem;
-}
-
-.profile-card__save {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  background: var(--color-primary-background);
-  color: var(--color-primary-text);
-  border: 1px solid var(--color-border);
-
-  &:hover:not(:disabled) {
-    background: var(--color-secondary-background);
-    color: var(--color-primary-text);
-  }
-
-  &:disabled {
-    opacity: 0.65;
-  }
-}
-
-.profile-card__save-icon {
-  flex-shrink: 0;
-  vertical-align: middle;
-}
-</style>

@@ -11,7 +11,7 @@ import { mediaApiClient } from '@/js/api/media-api-client.js'
 import { buildMediaUploadOptions } from '@/js/mediaUploadLimits.js'
 import { cmsEndpoints } from '@/core/cms/js/endpoints'
 import { tGlobal } from '@/i18n/index.js'
-import { downloadBlob, extractFilenameFromHeaders } from '@/js/utils/file-helpers.js'
+import { downloadBlob, extractFilenameFromHeaders, validateFileExtension } from '@/js/utils/file-helpers.js'
 
 const STORAGE_KEY_TASK_ID = 'cms_import_users_task_id'
 const STORAGE_KEY_PASSWORDS_TASK_ID = 'cms_import_users_passwords_task_id'
@@ -21,7 +21,6 @@ const POLL_TIMEOUT_MS = 1800000
 export function useImportUsersImportTask(welcomeEmail) {
   const toast = useToast()
 
-  const fileInput = ref(null)
   const selectedFile = ref(null)
   const isImporting = ref(false)
   const importResults = ref(null)
@@ -36,6 +35,7 @@ export function useImportUsersImportTask(welcomeEmail) {
   const downloadingTemplate = ref(false)
   const savedTaskId = ref(null)
 
+  let pollVersion = 0
   let pollTimeoutId = null
   let importTimeoutId = null
 
@@ -118,7 +118,7 @@ export function useImportUsersImportTask(welcomeEmail) {
       taskId = sessionStorage.getItem(STORAGE_KEY_PASSWORDS_TASK_ID)
     } catch (_e) { /* sessionStorage unavailable */ }
 
-    if (!taskId) return
+    if (!taskId || savedTaskId.value) return
 
     try {
       const statusResponse = await apiClient.get(
@@ -139,28 +139,9 @@ export function useImportUsersImportTask(welcomeEmail) {
         return
       }
 
-      const result = taskStatus.result || {}
-      completedTaskId.value = taskId
-      passwordsAvailable.value = true
-      passwordsDownloaded.value = false
-      importResults.value = {
-        success: result.success !== false,
-        created: result.created || 0,
-        skipped: result.skipped || 0,
-        total: result.total || 0,
-        errors: result.errors || [],
-      }
-      currentStats.value = {
-        total: result.total || 0,
-        processed: result.total || 0,
-        created: result.created || 0,
-        skipped: result.skipped || 0,
-      }
-      importProgress.value = 100
-      importStatus.value = tGlobal('admin.importUsers.completed')
+      applyResult(taskId, taskStatus)
     } catch (error) {
       logError('Ошибка восстановления выгрузки паролей', error)
-      clearPasswordsTaskStorage()
     }
   }
 
@@ -172,6 +153,7 @@ export function useImportUsersImportTask(welcomeEmail) {
   }
 
   const stopPolling = () => {
+    pollVersion += 1
     if (pollTimeoutId) {
       clearTimeout(pollTimeoutId)
       pollTimeoutId = null
@@ -194,18 +176,33 @@ export function useImportUsersImportTask(welcomeEmail) {
     downloadingPasswords.value = false
   }
 
-  const isValidFileExtension = (fileName) => {
-    const allowedExtensions = ['.xlsx', '.xls', '.csv']
-    return allowedExtensions.some(ext => fileName.toLowerCase().endsWith(ext))
-  }
+  function applyResult(taskId, taskStatus) {
+    const result = taskStatus.result || {}
+    const success = result.success !== false && !result.error
+    const errors = [...new Set([result.error, ...(result.errors || [])].filter(Boolean))]
+    if (!success && !errors.length) errors.push(tGlobal('admin.importUsers.genericError'))
 
-  const filterDuplicateLogs = (newLogs) => {
-    return newLogs.filter(newLog => {
-      return !importLogs.value.some(existingLog =>
-        existingLog.level === newLog.level
-        && existingLog.message === newLog.message,
-      )
-    })
+    const { created = 0, skipped = 0, total = 0 } = result
+    currentStats.value = { total, processed: total, created, skipped }
+    importResults.value = {
+      success, created, skipped, total, errors,
+      emailsSent: result.emails_sent || 0,
+      emailsFailed: result.emails_failed || 0,
+      emailsSkippedNoEmail: result.emails_skipped_no_email || 0,
+    }
+    importProgress.value = 100
+    importStatus.value = success
+      ? tGlobal('admin.importUsers.completed')
+      : tGlobal('admin.importUsers.resultError')
+    completedTaskId.value = taskId
+    passwordsDownloaded.value = Boolean(taskId) && isPasswordsDownloadedForTask(taskId)
+    passwordsAvailable.value = success && created > 0 && Boolean(taskStatus.passwords_available)
+    if (passwordsAvailable.value && !passwordsDownloaded.value) storePasswordsTaskId(taskId)
+    if (result.logs?.length) {
+      importLogs.value = result.logs
+      scrollLogsToBottom()
+    }
+    return importResults.value
   }
 
   const getAdaptivePollInterval = (progress) => {
@@ -223,16 +220,19 @@ export function useImportUsersImportTask(welcomeEmail) {
   }
 
   function runPolling(taskId) {
+    stopPolling()
+    const version = pollVersion
     let lastLogIndex = 0
 
     const pollTaskStatus = async () => {
-      if (!isImporting.value) return
+      if (!isImporting.value || version !== pollVersion) return
 
       try {
         const statusResponse = await apiClient.get(
           cmsEndpoints.cms.importUsersTaskStatus(taskId),
           { params: { last_log_index: lastLogIndex } },
         )
+        if (version !== pollVersion) return
         const taskStatus = statusResponse.data
 
         if (taskStatus.state === 'PROGRESS') {
@@ -248,51 +248,23 @@ export function useImportUsersImportTask(welcomeEmail) {
             total: taskStatus.total,
           })
 
-          if (taskStatus.new_logs && taskStatus.new_logs.length > 0) {
-            const uniqueNewLogs = filterDuplicateLogs(taskStatus.new_logs)
-            if (uniqueNewLogs.length > 0) {
-              importLogs.value.push(...uniqueNewLogs)
-              lastLogIndex += taskStatus.new_logs.length
-              scrollLogsToBottom()
-            }
+          const logs = taskStatus.new_logs || []
+          lastLogIndex = taskStatus.logs_total ?? (lastLogIndex + logs.length)
+          if (logs.length) {
+            importLogs.value.push(...logs)
+            scrollLogsToBottom()
           }
 
           const progress = taskStatus.progress || 0
           pollTimeoutId = setTimeout(pollTaskStatus, getAdaptivePollInterval(progress))
-        } else if (taskStatus.state === 'SUCCESS') {
-          const result = taskStatus.result || {}
-          currentStats.value = {
-            total: result.total || 0,
-            processed: result.total || 0,
-            created: result.created || 0,
-            skipped: result.skipped || 0,
-          }
-          importProgress.value = 100
-          importStatus.value = tGlobal('admin.importUsers.completedExclaim')
-          importResults.value = {
-            success: result.success !== false,
-            created: result.created || 0,
-            skipped: result.skipped || 0,
-            total: result.total || 0,
-            errors: result.errors || [],
-            emailsSent: result.emails_sent || 0,
-            emailsFailed: result.emails_failed || 0,
-            emailsSkippedNoEmail: result.emails_skipped_no_email || 0,
-          }
-          completedTaskId.value = taskId
-          passwordsAvailable.value = Boolean(taskStatus.passwords_available) && (result.created || 0) > 0
-          passwordsDownloaded.value = isPasswordsDownloadedForTask(taskId)
-          if (passwordsAvailable.value && !passwordsDownloaded.value) {
-            storePasswordsTaskId(taskId)
-          }
-          if (result.logs && result.logs.length > 0) {
-            const uniqueNewLogs = filterDuplicateLogs(result.logs)
-            if (uniqueNewLogs.length > 0) {
-              importLogs.value.push(...uniqueNewLogs)
-              scrollLogsToBottom()
-            }
-          }
-          if (result.created > 0) {
+        } else if (taskStatus.state === 'SUCCESS' || taskStatus.state === 'FAILURE') {
+          const outcome = taskStatus.state === 'FAILURE'
+            ? { result: { success: false, error: taskStatus.error } }
+            : taskStatus
+          const result = applyResult(taskId, outcome)
+          if (!result.success) {
+            toast.error(result.errors[0])
+          } else if (result.created > 0) {
             toast.success(tGlobal('admin.importUsers.importedCount', { count: result.created }))
           } else {
             toast.info(tGlobal('admin.importUsers.noneCreated'))
@@ -300,24 +272,11 @@ export function useImportUsersImportTask(welcomeEmail) {
           clearStorageTaskId()
           stopPolling()
           isImporting.value = false
-        } else if (taskStatus.state === 'FAILURE') {
-          importProgress.value = 100
-          importStatus.value = tGlobal('admin.importUsers.resultError')
-          importResults.value = {
-            success: false,
-            created: 0,
-            skipped: 0,
-            total: 0,
-            errors: [taskStatus.error || tGlobal('admin.importUsers.genericError')],
-          }
-          toast.error(taskStatus.error || tGlobal('admin.importUsers.importError'))
-          clearStorageTaskId()
-          stopPolling()
-          isImporting.value = false
         } else {
           pollTimeoutId = setTimeout(pollTaskStatus, 500)
         }
       } catch (pollError) {
+        if (version !== pollVersion) return
         logError('Ошибка при получении статуса задачи:', pollError)
         pollTimeoutId = setTimeout(pollTaskStatus, 1000)
       }
@@ -335,7 +294,7 @@ export function useImportUsersImportTask(welcomeEmail) {
 
   const resumeImport = () => {
     const taskId = savedTaskId.value
-    if (!taskId) return
+    if (!taskId || isImporting.value || downloadingPasswords.value) return
     isImporting.value = true
     resetImportState()
     importStatus.value = tGlobal('admin.importUsers.resumeTracking')
@@ -343,6 +302,7 @@ export function useImportUsersImportTask(welcomeEmail) {
   }
 
   const startImport = async () => {
+    if (isImporting.value || downloadingPasswords.value) return
     if (!selectedFile.value) {
       toast.warning(tGlobal('admin.importUsers.selectFile'))
       return
@@ -350,6 +310,7 @@ export function useImportUsersImportTask(welcomeEmail) {
 
     isImporting.value = true
     resetImportState()
+    const version = pollVersion
     importStatus.value = tGlobal('admin.importUsers.starting')
 
     try {
@@ -381,66 +342,29 @@ export function useImportUsersImportTask(welcomeEmail) {
       savedTaskId.value = taskId
       importStatus.value = tGlobal('admin.importUsers.processingFile')
 
-      runPolling(taskId)
+      if (version === pollVersion) runPolling(taskId)
     } catch (error) {
-      importProgress.value = 100
-      importStatus.value = tGlobal('admin.importUsers.resultError')
-
-      const errorData = error.response?.data || {}
-
-      importResults.value = {
-        success: false,
-        created: 0,
-        skipped: 0,
-        total: 0,
-        errors: [errorData.error || tGlobal('admin.importUsers.genericError')],
-      }
-
-      toast.error(errorData.error || tGlobal('admin.importUsers.startError'))
+      const message = error.response?.data?.error || tGlobal('admin.importUsers.startError')
+      applyResult(null, { result: { success: false, error: message } })
+      toast.error(message)
       isImporting.value = false
     }
   }
 
-  const triggerFileInput = () => {
-    fileInput.value?.click()
-  }
-
-  const handleFileSelect = (event) => {
-    const file = event.target.files[0]
-    if (file) {
-      if (!isValidFileExtension(file.name)) {
-        toast.error(tGlobal('admin.importUsers.fileTypeError'))
-        return
-      }
-      selectedFile.value = file
-      resetImportState()
+  const handleFileSelect = (file) => {
+    if (!file || isImporting.value || downloadingPasswords.value) return
+    if (!validateFileExtension(file.name, ['.xlsx', '.xls', '.csv'])) {
+      toast.error(tGlobal('admin.importUsers.fileTypeError'))
+      return
     }
-  }
-
-  const handleDragOver = (event) => {
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-  }
-
-  const handleDrop = (event) => {
-    event.preventDefault()
-    const file = event.dataTransfer.files[0]
-    if (file) {
-      if (!isValidFileExtension(file.name)) {
-        toast.error(tGlobal('admin.importUsers.fileTypeError'))
-        return
-      }
-      selectedFile.value = file
-      resetImportState()
-    }
+    selectedFile.value = file
+    resetImportState()
   }
 
   const removeFile = () => {
+    if (isImporting.value || downloadingPasswords.value) return
     selectedFile.value = null
     resetImportState()
-    if (fileInput.value) {
-      fileInput.value.value = ''
-    }
   }
 
   const getLogIcon = (level) => {
@@ -538,11 +462,8 @@ export function useImportUsersImportTask(welcomeEmail) {
     downloadPasswords,
     downloadingPasswords,
     downloadingTemplate,
-    fileInput,
     getLogClass,
     getLogIcon,
-    handleDragOver,
-    handleDrop,
     handleFileSelect,
     importLogs,
     importResults,
@@ -561,6 +482,5 @@ export function useImportUsersImportTask(welcomeEmail) {
     selectedFile,
     startImport,
     stopPolling,
-    triggerFileInput,
   }
 }

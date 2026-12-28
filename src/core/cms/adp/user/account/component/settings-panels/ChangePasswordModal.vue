@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { Eye, EyeOff, CheckCircle, Shield } from '@lucide/vue'
+import FormField from '@/components/FormField.vue'
 import ModalCenter from '@/components/ModalCenter.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { useProfile } from '@/core/cms/js/profileService.js'
@@ -10,7 +11,6 @@ import {
   getPasswordRequirementHints,
 } from '@/js/passwordPolicy.js'
 import { useToast } from '@/js/utils/toast.js'
-import { logError } from '@/js/utils/logError.js'
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -24,58 +24,23 @@ const { changePassword } = useProfile()
 
 const formId = 'change-password-form'
 
-const isCurrentPasswordVisible = ref(false)
-const isNewPasswordVisible = ref(false)
-const isConfirmPasswordVisible = ref(false)
+const fields = ['current', 'new', 'confirm'].map(name => ({
+  key: name + 'Password',
+  apiKey: name + '_password',
+  id: 'cpm-' + name + '-password',
+  label: 'settings.changePassword.' + name,
+  autocomplete: name === 'current' ? 'current-password' : 'new-password',
+}))
 
-const form = ref({
-  currentPassword: '',
-  newPassword: '',
-  confirmPassword: '',
-})
-
-const errors = ref({
-  currentPassword: '',
-  newPassword: '',
-  confirmPassword: '',
-})
-
+const emptyForm = () => Object.fromEntries(fields.map(({ key }) => [key, '']))
+const form = ref(emptyForm())
+const errors = ref({})
+const visible = ref({})
 const isLoading = ref(false)
 
-watch(
-  () => props.show,
-  (isOpen) => {
-    if (isOpen) {
-      resetForm()
-    }
-  },
-)
-
-const togglePasswordVisibility = (type) => {
-  switch (type) {
-    case 'currentPassword':
-      isCurrentPasswordVisible.value = !isCurrentPasswordVisible.value
-      break
-    case 'newPassword':
-      isNewPasswordVisible.value = !isNewPasswordVisible.value
-      break
-    case 'confirmPassword':
-      isConfirmPasswordVisible.value = !isConfirmPasswordVisible.value
-      break
-  }
-}
-
-const currentPasswordFieldType = computed(() =>
-  isCurrentPasswordVisible.value ? 'text' : 'password',
-)
-const newPasswordFieldType = computed(() => (isNewPasswordVisible.value ? 'text' : 'password'))
-const confirmPasswordFieldType = computed(() =>
-  isConfirmPasswordVisible.value ? 'text' : 'password',
-)
-
-const currentPasswordIcon = computed(() => (isCurrentPasswordVisible.value ? Eye : EyeOff))
-const newPasswordIcon = computed(() => (isNewPasswordVisible.value ? Eye : EyeOff))
-const confirmPasswordIcon = computed(() => (isConfirmPasswordVisible.value ? Eye : EyeOff))
+watch(() => props.show, open => {
+  if (open) resetForm()
+})
 
 const passwordRequirementHints = computed(() => getPasswordRequirementHints())
 
@@ -111,17 +76,9 @@ const passwordsMatch = computed(
     && form.value.confirmPassword === form.value.newPassword,
 )
 
-const cleanErrors = () => {
-  errors.value = {
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-  }
-}
-
 const validateForm = () => {
   let isValid = true
-  cleanErrors()
+  errors.value = {}
 
   if (!form.value.currentPassword) {
     errors.value.currentPassword = t('settings.changePassword.currentRequired')
@@ -143,15 +100,9 @@ const validateForm = () => {
 }
 
 const resetForm = () => {
-  form.value = {
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-  }
-  cleanErrors()
-  isCurrentPasswordVisible.value = false
-  isNewPasswordVisible.value = false
-  isConfirmPasswordVisible.value = false
+  form.value = emptyForm()
+  errors.value = {}
+  visible.value = {}
 }
 
 const handleClose = () => {
@@ -159,50 +110,28 @@ const handleClose = () => {
 }
 
 const submitForm = async () => {
-  if (!validateForm()) {
+  if (isLoading.value || !validateForm()) {
     return
   }
 
   isLoading.value = true
-  cleanErrors()
 
   try {
-    await changePassword({
-      current_password: form.value.currentPassword,
-      new_password: form.value.newPassword,
-      confirm_password: form.value.confirmPassword,
-    })
+    await changePassword(Object.fromEntries(fields.map(({ key, apiKey }) => [apiKey, form.value[key]])))
 
     resetForm()
     toast.success(t('settings.changePassword.changed'))
     handleClose()
   } catch (error) {
     logError('Ошибка смены пароля', error)
-    if (error.response?.data) {
-      const serverErrors = error.response.data
-      if (serverErrors.current_password) {
-        errors.value.currentPassword = Array.isArray(serverErrors.current_password)
-          ? serverErrors.current_password[0]
-          : serverErrors.current_password
-      }
-      if (serverErrors.new_password) {
-        errors.value.newPassword = Array.isArray(serverErrors.new_password)
-          ? serverErrors.new_password[0]
-          : serverErrors.new_password
-      }
-      if (serverErrors.confirm_password) {
-        errors.value.confirmPassword = Array.isArray(serverErrors.confirm_password)
-          ? serverErrors.confirm_password[0]
-          : serverErrors.confirm_password
-      }
-      if (serverErrors.non_field_errors) {
-        const generalError = Array.isArray(serverErrors.non_field_errors)
-          ? serverErrors.non_field_errors[0]
-          : serverErrors.non_field_errors
-        toast.error(generalError)
-      }
-    } else {
-      toast.error(t('settings.changePassword.changeError'))
+    const payload = error.response?.data ?? {}
+    const first = value => Array.isArray(value) ? value[0] : value
+    for (const { key, apiKey } of fields) {
+      if (payload[apiKey]) errors.value[key] = first(payload[apiKey])
+    }
+    const message = first(payload.non_field_errors || payload.error || payload.detail)
+    if (message || !Object.keys(errors.value).length) {
+      toast.error(message || t('settings.changePassword.changeError'))
     }
   } finally {
     isLoading.value = false
@@ -222,111 +151,49 @@ const submitForm = async () => {
     @close="handleClose"
   >
     <form :id="formId" class="change-password-modal" @submit.prevent="submitForm">
-      <div class="change-password-modal__field">
-        <label class="change-password-modal__label" for="cpm-current-password">{{ t('settings.changePassword.current') }}</label>
+      <FormField
+        v-for="field in fields" :key="field.key" :label="t(field.label)" :label-for="field.id"
+        :error="errors[field.key]" :last="field.key === 'confirmPassword'"
+      >
         <div class="change-password-modal__input-wrap">
           <input
-            id="cpm-current-password"
-            class="change-password-modal__input"
-            :class="{ 'change-password-modal__input--invalid': errors.currentPassword }"
-            :type="currentPasswordFieldType"
-            v-model="form.currentPassword"
-            :disabled="isLoading"
-            autocomplete="current-password"
-            :placeholder="t('settings.changePassword.currentPlaceholder')"
+            :id="field.id" v-model="form[field.key]" class="form-control form-control-sm pe-5"
+            :class="{ 'is-invalid': errors[field.key] }" :aria-invalid="Boolean(errors[field.key])"
+            :type="visible[field.key] ? 'text' : 'password'" :disabled="isLoading"
+            :autocomplete="field.autocomplete" :placeholder="t(field.label + 'Placeholder')"
           />
           <button
-            type="button"
-            class="change-password-modal__toggle"
-            :disabled="isLoading"
-            :title="isCurrentPasswordVisible ? t('settings.changePassword.hidePassword') : t('settings.changePassword.showPassword')"
-            :aria-label="isCurrentPasswordVisible ? t('settings.changePassword.hidePassword') : t('settings.changePassword.showPassword')"
-            @click="togglePasswordVisibility('currentPassword')"
+            type="button" class="change-password-modal__toggle" :disabled="isLoading"
+            :aria-pressed="Boolean(visible[field.key])" :aria-controls="field.id"
+            :aria-label="t(visible[field.key] ? 'settings.changePassword.hidePassword' : 'settings.changePassword.showPassword')"
+            @click="visible[field.key] = !visible[field.key]"
           >
-            <component :is="currentPasswordIcon" :size="18" aria-hidden="true" />
+            <component :is="visible[field.key] ? Eye : EyeOff" :size="18" aria-hidden="true" />
           </button>
         </div>
-        <p v-if="errors.currentPassword" class="change-password-modal__error">{{ errors.currentPassword }}</p>
-      </div>
-
-      <div class="change-password-modal__grid">
-        <div class="change-password-modal__field">
-          <label class="change-password-modal__label" for="cpm-new-password">{{ t('settings.changePassword.new') }}</label>
-          <div class="change-password-modal__input-wrap">
-            <input
-              id="cpm-new-password"
-              class="change-password-modal__input"
-              :class="{ 'change-password-modal__input--invalid': errors.newPassword }"
-              :type="newPasswordFieldType"
-              v-model="form.newPassword"
-              :disabled="isLoading"
-              autocomplete="new-password"
-              :placeholder="t('settings.changePassword.newPlaceholder')"
-            />
-            <button
-              type="button"
-              class="change-password-modal__toggle"
-              :disabled="isLoading"
-              :title="isNewPasswordVisible ? t('settings.changePassword.hidePassword') : t('settings.changePassword.showPassword')"
-              :aria-label="isNewPasswordVisible ? t('settings.changePassword.hidePassword') : t('settings.changePassword.showPassword')"
-              @click="togglePasswordVisibility('newPassword')"
+        <div v-if="field.key === 'newPassword' && form.newPassword && passwordStrength.score > 0" class="change-password-modal__strength">
+          <div class="change-password-modal__strength-head">
+            <span class="change-password-modal__strength-label">{{ t('settings.changePassword.strength') }}</span>
+            <span
+              class="change-password-modal__strength-value"
+              :class="`change-password-modal__strength-value--${passwordStrength.tone}`"
             >
-              <component :is="newPasswordIcon" :size="18" aria-hidden="true" />
-            </button>
+              {{ passwordStrength.label }}
+            </span>
           </div>
-          <p v-if="errors.newPassword" class="change-password-modal__error">{{ errors.newPassword }}</p>
-
-          <div v-if="form.newPassword && passwordStrength.score > 0" class="change-password-modal__strength">
-            <div class="change-password-modal__strength-head">
-              <span class="change-password-modal__strength-label">{{ t('settings.changePassword.strength') }}</span>
-              <span
-                class="change-password-modal__strength-value"
-                :class="`change-password-modal__strength-value--${passwordStrength.tone}`"
-              >
-                {{ passwordStrength.label }}
-              </span>
-            </div>
-            <div class="change-password-modal__strength-track">
-              <div
-                class="change-password-modal__strength-bar"
-                :class="`change-password-modal__strength-bar--${passwordStrength.tone}`"
-                :style="{ width: `${(passwordStrength.score / 6) * 100}%` }"
-              />
-            </div>
+          <div class="change-password-modal__strength-track">
+            <div
+              class="change-password-modal__strength-bar"
+              :class="`change-password-modal__strength-bar--${passwordStrength.tone}`"
+              v-csp-style="{ width: `${(passwordStrength.score / 6) * 100}%` }"
+            />
           </div>
         </div>
-
-        <div class="change-password-modal__field">
-          <label class="change-password-modal__label" for="cpm-confirm-password">{{ t('settings.changePassword.confirm') }}</label>
-          <div class="change-password-modal__input-wrap">
-            <input
-              id="cpm-confirm-password"
-              class="change-password-modal__input"
-              :class="{ 'change-password-modal__input--invalid': errors.confirmPassword }"
-              :type="confirmPasswordFieldType"
-              v-model="form.confirmPassword"
-              :disabled="isLoading"
-              autocomplete="new-password"
-              :placeholder="t('settings.changePassword.confirmPlaceholder')"
-            />
-            <button
-              type="button"
-              class="change-password-modal__toggle"
-              :disabled="isLoading"
-              :title="isConfirmPasswordVisible ? t('settings.changePassword.hidePassword') : t('settings.changePassword.showPassword')"
-              :aria-label="isConfirmPasswordVisible ? t('settings.changePassword.hidePassword') : t('settings.changePassword.showPassword')"
-              @click="togglePasswordVisibility('confirmPassword')"
-            >
-              <component :is="confirmPasswordIcon" :size="18" aria-hidden="true" />
-            </button>
-          </div>
-          <p v-if="errors.confirmPassword" class="change-password-modal__error">{{ errors.confirmPassword }}</p>
-          <p v-else-if="passwordsMatch" class="change-password-modal__match">
-            <CheckCircle :size="14" />
-            {{ t('settings.changePassword.match') }}
-          </p>
-        </div>
-      </div>
+        <p v-if="field.key === 'confirmPassword' && !errors.confirmPassword && passwordsMatch" class="change-password-modal__match">
+          <CheckCircle :size="14" />
+          {{ t('settings.changePassword.match') }}
+        </p>
+      </FormField>
 
       <div class="change-password-modal__requirements">
         <h2 class="change-password-modal__requirements-title">
@@ -362,72 +229,12 @@ const submitForm = async () => {
 </template>
 
 <style scoped lang="scss">
-.change-password-modal {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.change-password-modal__field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.change-password-modal__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.875rem 1rem;
-
-  @media (width < $ui-bp-md) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.change-password-modal__label {
-  margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--color-secondary-text);
-}
-
 .change-password-modal__input-wrap {
   position: relative;
 }
 
-.change-password-modal__input {
-  width: 100%;
-  min-height: 2.125rem;
-  padding: 0.375rem 2.5rem 0.375rem 0.625rem;
-  font-size: 0.875rem;
-  line-height: 1.4;
-  color: var(--color-primary-text);
-  background: var(--color-primary-background);
-  border: 1px solid var(--color-border);
-  border-radius: $radius-usual;
-  box-shadow: none;
-
-  &::placeholder {
-    color: var(--color-secondary-text);
-    opacity: 0.75;
-  }
-
-  &:focus,
-  &:focus-visible {
-    outline: none;
-    background: var(--color-hover-background);
-    border-color: var(--color-border);
-    box-shadow: none;
-  }
-
-  &:disabled {
-    opacity: 0.65;
-  }
-
-  &--invalid {
-    border-color: var(--bs-danger, #dc3545);
-  }
+.change-password-modal__input-wrap .is-invalid {
+  background-image: none;
 }
 
 .change-password-modal__toggle {
@@ -460,12 +267,6 @@ const submitForm = async () => {
     opacity: 0.5;
     cursor: not-allowed;
   }
-}
-
-.change-password-modal__error {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--bs-danger, #dc3545);
 }
 
 .change-password-modal__match {

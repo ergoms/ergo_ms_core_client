@@ -6,14 +6,14 @@ import { connectNotificationsTransport } from '@/js/realtime/notificationsTransp
 import { isHttpPollingMode, isSseMode } from '@/js/realtime/config.js'
 import { resetSyncNotificationCursor, setSyncLastNotificationId } from '@/js/realtime/syncPollingHub.js'
 import { isRealtimeEnvelope } from '@/js/realtime/envelope.js'
+import { tGlobal } from '@/i18n/index.js'
+import { browserNotificationSettings, showSystemNotification } from './browserNotificationPrefs.js'
 import { playNotificationSound } from './notificationSound.js'
+import { clampSidebarActivityDays, SIDEBAR_ACTIVITY_DAYS_DEFAULT } from '@/core/notifications/js/sidebarActivity.js'
 import { notificationsApi } from './notifications-api'
 
 const HISTORY_PAGE_SIZE = 10
 const SIDEBAR_PAGE_SIZE = 20
-const SIDEBAR_ACTIVITY_DAYS_MIN = 1
-const SIDEBAR_ACTIVITY_DAYS_MAX = 7
-const SIDEBAR_ACTIVITY_DAYS_DEFAULT = 3
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 const SIDEBAR_READ_GRACE_MS = 60 * 60 * 1000
 
@@ -32,6 +32,9 @@ let wsConnection = null
 let intentionalClose = false
 let initialized = false
 let activityDaysLoaded = false
+let pageRequest = 0
+let sidebarRequest = 0
+let currentPage = 1
 let listFilters = { is_read: null, source_module: '', q: '' }
 
 const inboxListeners = new Set()
@@ -51,15 +54,6 @@ function emitInboxNotification(notification) {
       /* слушатель страницы не должен ломать inbox */
     }
   }
-}
-
-function clampSidebarActivityDays(value) {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return SIDEBAR_ACTIVITY_DAYS_DEFAULT
-  return Math.min(
-    SIDEBAR_ACTIVITY_DAYS_MAX,
-    Math.max(SIDEBAR_ACTIVITY_DAYS_MIN, Math.round(n)),
-  )
 }
 
 function matchesSidebarFilter(notification) {
@@ -83,14 +77,23 @@ export function setSidebarActivityDays(days, { reload = false } = {}) {
   sidebarActivityDays.value = clampSidebarActivityDays(days)
   activityDaysLoaded = true
   if (reload) {
-    return loadSidebar()
+    return loadSidebar({ force: true })
   }
   return Promise.resolve()
 }
 
-function applyReadState(notification, readAt) {
-  notification.is_read = true
-  notification.read_at = readAt
+function applyReadState(matches) {
+  const readAt = new Date().toISOString()
+  for (const list of [items.value, sidebarItems.value]) {
+    for (const row of list) {
+      if (row.is_read || !matches(row)) continue
+      row.is_read = true
+      row.read_at = readAt
+    }
+  }
+  if (listFilters.is_read === false) {
+    for (const row of items.value.filter(item => item.is_read)) removeFromHistory(row.id)
+  }
 }
 
 function findNotification(id) {
@@ -103,8 +106,15 @@ function syncUnreadFromResponse(data) {
   }
 }
 
+function removeFromHistory(id) {
+  const index = items.value.findIndex(item => item.id === id)
+  if (index < 0) return
+  items.value.splice(index, 1)
+  listTotal.value = Math.max(0, listTotal.value - 1)
+}
+
 function removeFromLists(id) {
-  items.value = items.value.filter((n) => n.id !== id)
+  removeFromHistory(id)
   sidebarItems.value = sidebarItems.value.filter((n) => n.id !== id)
 }
 
@@ -178,25 +188,27 @@ function buildListParams(page = 1) {
 }
 
 async function loadPage(page = 1, filters = {}) {
-  if (loading.value) return
+  const request = ++pageRequest
   loading.value = true
   listFilters = {
-    is_read: filters.is_read ?? listFilters.is_read ?? null,
+    is_read: Object.hasOwn(filters, 'is_read') ? filters.is_read : listFilters.is_read,
     source_module: filters.source_module ?? listFilters.source_module ?? '',
-    q: Object.prototype.hasOwnProperty.call(filters, 'q')
+    q: Object.hasOwn(filters, 'q')
       ? String(filters.q || '').trim()
       : (listFilters.q || ''),
   }
-  if (Object.prototype.hasOwnProperty.call(filters, 'archived')) {
+  if (Object.hasOwn(filters, 'archived')) {
     listArchived.value = Boolean(filters.archived)
   }
   const { params, pageNum } = buildListParams(page)
+  currentPage = pageNum
   try {
     const [listResp, countResp, modulesResp] = await Promise.all([
       notificationsApi.list(params),
       notificationsApi.unreadCount(),
       notificationsApi.sourceModules().catch(() => null),
     ])
+    if (request !== pageRequest) return
     const { list, total } = parseListResponse(listResp)
     items.value = list
     listTotal.value = total
@@ -207,19 +219,21 @@ async function loadPage(page = 1, filters = {}) {
     syncPollingCursorFromItems()
     return pageNum
   } catch {
+    if (request !== pageRequest) return
     items.value = []
     listTotal.value = 0
     unreadCount.value = 0
     return pageNum
   } finally {
-    loading.value = false
+    if (request === pageRequest) loading.value = false
   }
 }
 
-async function loadSidebarActivityDays({ force = false } = {}) {
-  if (activityDaysLoaded && !force) return
+async function loadSidebarActivityDays(request) {
+  if (activityDaysLoaded) return
   try {
     const response = await notificationsApi.getPreferences()
+    if (request !== sidebarRequest || activityDaysLoaded) return
     const days = clampSidebarActivityDays(
       response?.data?.sidebar_activity_days ?? SIDEBAR_ACTIVITY_DAYS_DEFAULT,
     )
@@ -230,25 +244,27 @@ async function loadSidebarActivityDays({ force = false } = {}) {
   }
 }
 
-async function loadSidebar() {
-  if (sidebarLoading.value) return
+async function loadSidebar({ force = false } = {}) {
+  if (sidebarLoading.value && !force) return
+  const request = ++sidebarRequest
   sidebarLoading.value = true
   try {
     const [, listResp] = await Promise.all([
-      loadSidebarActivityDays(),
+      loadSidebarActivityDays(request),
       notificationsApi.list({
         limit: SIDEBAR_PAGE_SIZE,
         offset: 0,
         inbox: 'sidebar',
       }),
     ])
+    if (request !== sidebarRequest) return
     const { list } = parseListResponse(listResp)
     sidebarItems.value = list
     syncPollingCursorFromItems()
   } catch {
-    sidebarItems.value = []
+    if (request === sidebarRequest) sidebarItems.value = []
   } finally {
-    sidebarLoading.value = false
+    if (request === sidebarRequest) sidebarLoading.value = false
   }
 }
 
@@ -260,7 +276,7 @@ function applyNotificationUpdate(notification) {
   if (inSidebar) Object.assign(inSidebar, notification)
 }
 
-async function executeAction(id, actionId) {
+export async function executeNotificationAction(id, actionId) {
   try {
     const resp = await notificationsApi.executeAction(id, actionId)
     const data = resp?.data ?? resp
@@ -276,10 +292,6 @@ async function executeAction(id, actionId) {
   }
 }
 
-export async function executeNotificationAction(id, actionId) {
-  return executeAction(id, actionId)
-}
-
 async function markRead(id) {
   const target = findNotification(id)
   if (!target || target.is_read) return
@@ -287,11 +299,7 @@ async function markRead(id) {
     const resp = await notificationsApi.markRead(id)
     const data = resp?.data ?? resp
     if (data?.success || resp?.success) {
-      const readAt = new Date().toISOString()
-      const inItems = items.value.find((n) => n.id === id)
-      const inSidebar = sidebarItems.value.find((n) => n.id === id)
-      if (inItems) applyReadState(inItems, readAt)
-      if (inSidebar) applyReadState(inSidebar, readAt)
+      applyReadState(row => row.id === id)
       if (typeof data?.unread_count === 'number') {
         unreadCount.value = data.unread_count
       } else if (unreadCount.value > 0) {
@@ -308,17 +316,11 @@ async function markAllRead(options = {}) {
     const resp = await notificationsApi.markAllRead(payload)
     const data = resp?.data ?? resp
     if (data?.success || resp?.success) {
-      const now = new Date().toISOString()
-      const source = options.source_module || ''
-      const markList = (list) => {
-        list.forEach((n) => {
-          if (n.is_read) return
-          if (source && n.source_module !== source) return
-          applyReadState(n, now)
-        })
+      const source = options.source_module
+      applyReadState(row => !source || row.source_module === source)
+      if (listFilters.is_read === false && (!source || listFilters.source_module === source)) {
+        listTotal.value = 0
       }
-      markList(items.value)
-      markList(sidebarItems.value)
       if (typeof data?.unread_count === 'number') {
         unreadCount.value = data.unread_count
       } else if (!source) {
@@ -347,27 +349,39 @@ async function archive(id) {
   return false
 }
 
-function reinsertIntoInbox(notification) {
-  if (!notification?.id) return
-  const inItems = items.value.find((n) => n.id === notification.id)
-  if (inItems) {
-    Object.assign(inItems, notification)
-  } else {
-    items.value.unshift(notification)
-  }
+function matchesHistory(notification) {
+  if (Boolean(notification.archived_at) !== listArchived.value) return false
+  if (listFilters.is_read === false && notification.is_read) return false
+  if (listFilters.source_module && notification.source_module !== listFilters.source_module) return false
+  if (!listFilters.q) return true
+  const query = listFilters.q.toLowerCase()
+  return [notification.title, notification.body, JSON.stringify(notification.meta)]
+    .some(field => String(field ?? '').toLowerCase().includes(query))
+}
 
-  const inSidebar = sidebarItems.value.find((n) => n.id === notification.id)
-  if (matchesSidebarFilter(notification)) {
-    if (inSidebar) {
-      Object.assign(inSidebar, notification)
-    } else {
-      sidebarItems.value.unshift(notification)
-      if (sidebarItems.value.length > SIDEBAR_PAGE_SIZE) {
-        sidebarItems.value = sidebarItems.value.slice(0, SIDEBAR_PAGE_SIZE)
-      }
-    }
-  } else if (inSidebar) {
-    sidebarItems.value = sidebarItems.value.filter((n) => n.id !== notification.id)
+function syncHistory(notification, insert) {
+  const row = items.value.find(item => item.id === notification.id)
+  if (!matchesHistory(notification)) {
+    if (row) removeFromHistory(row.id)
+  } else if (row) {
+    Object.assign(row, notification)
+  } else if (insert) {
+    listTotal.value += 1
+    if (currentPage !== 1) return
+    items.value.unshift(notification)
+    if (items.value.length > HISTORY_PAGE_SIZE) items.value.pop()
+  }
+}
+
+function syncSidebar(notification) {
+  const row = sidebarItems.value.find(item => item.id === notification.id)
+  if (!matchesSidebarFilter(notification)) {
+    if (row) sidebarItems.value = sidebarItems.value.filter(item => item.id !== row.id)
+  } else if (row) {
+    Object.assign(row, notification)
+  } else {
+    sidebarItems.value.unshift(notification)
+    if (sidebarItems.value.length > SIDEBAR_PAGE_SIZE) sidebarItems.value.pop()
   }
 }
 
@@ -380,7 +394,8 @@ async function unarchive(id) {
       if (listArchived.value) {
         removeFromLists(id)
       } else if (data.notification) {
-        reinsertIntoInbox(data.notification)
+        syncHistory(data.notification, true)
+        syncSidebar(data.notification)
       }
       return true
     }
@@ -413,16 +428,21 @@ const TOAST_METHOD_BY_LEVEL = {
   error: 'error',
 }
 
-function showIncomingToast(notification) {
-  try {
-    const toast = useToast()
-    const method = TOAST_METHOD_BY_LEVEL[notification.level] || 'info'
-    toast[method](notification.title, {
-      timeout: 6000,
-      id: `inbox:${notification.id}`,
-    })
-    playNotificationSound()
-  } catch { /* toast — best effort, инбокс уже обновлён */ }
+function alertIncoming(notification) {
+  playNotificationSound()
+  const { enabled, privacy } = browserNotificationSettings()
+  if (!enabled) return
+  const privateBody = tGlobal('settings.browserNotifications.privateBody')
+  if (document.hidden) {
+    showSystemNotification({
+      title: notification.title, body: notification.body, tag: 'inbox:' + notification.id,
+    }, privateBody)
+    return
+  }
+  const method = TOAST_METHOD_BY_LEVEL[notification.level] || 'info'
+  useToast()[method](privacy ? privateBody : notification.title, {
+    timeout: 6000, id: 'inbox:' + notification.id,
+  })
 }
 
 function handleSocketMessage(_event, data) {
@@ -448,11 +468,11 @@ function handleSocketMessage(_event, data) {
     return
   }
   if (data.type === 'notification_new' || data.type === 'notification_updated') {
-    applyIncomingNotification(data.payload)
+    applyIncomingNotification(data.payload, data.type === 'notification_new')
   }
 }
 
-function applyIncomingNotification(notification) {
+function applyIncomingNotification(notification, isNew) {
   if (!notification?.id) {
     return
   }
@@ -460,36 +480,22 @@ function applyIncomingNotification(notification) {
     removeFromLists(notification.id)
     return
   }
-  const existsInItems = items.value.find((n) => n.id === notification.id)
-  if (existsInItems) {
-    const wasUnread = !existsInItems.is_read
-    Object.assign(existsInItems, notification)
-    if (wasUnread && notification.is_read && unreadCount.value > 0) {
-      unreadCount.value -= 1
-    }
-    if (notification.archived_at && !listArchived.value) {
-      items.value = items.value.filter((n) => n.id !== notification.id)
-    }
-  } else if (!notification.archived_at && !listArchived.value) {
-    items.value.unshift(notification)
-    if (!notification.is_read) unreadCount.value += 1
-    showIncomingToast(notification)
-    emitInboxNotification(notification)
-  } else if (notification.archived_at && listArchived.value) {
-    items.value.unshift(notification)
+  const previous = findNotification(notification.id)
+  const incoming = isNew && !previous && !notification.archived_at
+  if (previous && !previous.is_read && notification.is_read) {
+    unreadCount.value = Math.max(0, unreadCount.value - 1)
   }
-
-  const existsInSidebar = sidebarItems.value.find((n) => n.id === notification.id)
-  if (existsInSidebar) {
-    if (!matchesSidebarFilter(notification)) {
-      sidebarItems.value = sidebarItems.value.filter((n) => n.id !== notification.id)
-    } else {
-      Object.assign(existsInSidebar, notification)
-    }
-  } else if (matchesSidebarFilter(notification)) {
-    sidebarItems.value.unshift(notification)
-    if (sidebarItems.value.length > SIDEBAR_PAGE_SIZE) {
-      sidebarItems.value = sidebarItems.value.slice(0, SIDEBAR_PAGE_SIZE)
+  syncHistory(notification, isNew || Boolean(notification.archived_at))
+  syncSidebar(notification)
+  if (incoming) {
+    emitInboxNotification(notification)
+    if (!notification.is_read) {
+      unreadCount.value += 1
+      try {
+        alertIncoming(notification)
+      } catch {
+        // Отказ браузера не должен прерывать обработку события.
+      }
     }
   }
   wsConnection?.setLastNotificationId?.(notification.id)
@@ -524,6 +530,9 @@ async function ensureInitialized(options = {}) {
 export function resetNotificationsInbox() {
   disconnect()
   resetSyncNotificationCursor()
+  pageRequest += 1
+  sidebarRequest += 1
+  currentPage = 1
   items.value = []
   sidebarItems.value = []
   unreadCount.value = 0

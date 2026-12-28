@@ -1,6 +1,6 @@
 <template>
   <div class="data-table">
-    <div v-if="useCards" class="data-table-cards">
+    <div v-if="useCards" class="data-table-cards" :role="ariaLabel ? 'group' : undefined" :aria-label="ariaLabel || undefined">
       <div v-if="sortableColumns.length" class="data-table-cards__sort" role="toolbar" :aria-label="t('components.dataTable.sortToolbar')">
         <button v-for="column in sortableColumns" :key="column.key" type="button" class="data-table-sort data-table-sort--chip" :class="{ 'data-table-sort--active': isSortedColumn(column) }" :aria-label="t('components.dataTable.sortColumn', { column: column.label })" :aria-pressed="isSortedColumn(column)" @click="handleSort(column)">
           <span>{{ column.label }}</span>
@@ -10,57 +10,39 @@
       <div v-if="!hasRows" class="data-table-cards__empty">
         <slot name="empty">{{ resolvedEmptyText }}</slot>
       </div>
-      <template v-else-if="useGroups">
-        <div v-for="(group, groupIndex) in displayGroups" :key="group.key" class="data-table-group-block">
-          <div class="data-table-group-title">
+      <template v-else>
+        <div v-for="{ group, rows } in rowBlocks" :key="group?.key ?? 'flat'" :class="group ? 'data-table-group-block' : 'data-table-flat'">
+          <div v-if="group" class="data-table-group-title">
             <slot name="group-header" :group="group">{{ group.label }}</slot>
           </div>
-          <article v-for="(item, idx) in group.items" :key="groupedItemKey(group, item, idx)" class="data-table-card" :class="[getRowClass(item, groupedItemIndex(groupIndex, idx)), { 'data-table-card--clickable': rowIsClickable(item, groupedItemIndex(groupIndex, idx)) }]" @click="handleRowClick(item, groupedItemIndex(groupIndex, idx))">
+          <article v-for="{ item, idx, key, attrs } in rows" :key="key" class="data-table-card" v-bind="attrs">
             <div v-if="showNumberColumn" class="data-table-card__meta text-muted">
-              № {{ groupedItemNumber(groupIndex, idx) }}
+              № {{ displayNumberOffset + idx + 1 }}
             </div>
             <div v-for="column in cardBodyColumns" :key="column.key" class="data-table-card__row">
               <div v-if="column.label" class="data-table-card__label">{{ column.label }}</div>
               <div class="data-table-card__value" :class="column.cellClass">
-                <slot :name="`cell-${column.key}`" :item="item" :index="groupedItemIndex(groupIndex, idx)" :column="column">
+                <slot :name="`cell-${column.key}`" :item="item" :index="idx" :column="column">
                   {{ getCellValue(item, column) }}
                 </slot>
               </div>
             </div>
             <div v-if="actionsColumn" class="data-table-card__actions" @click.stop>
-              <slot :name="`cell-${actionsColumn.key}`" :item="item" :index="groupedItemIndex(groupIndex, idx)" :column="actionsColumn">
+              <slot :name="`cell-${actionsColumn.key}`" :item="item" :index="idx" :column="actionsColumn">
                 {{ getCellValue(item, actionsColumn) }}
               </slot>
             </div>
+            <DataTableRowDetails v-if="hasRowDetails && !group" :open="rowExpanded(item, idx)" @click.stop><slot name="row-details" :item="item" :index="idx" /></DataTableRowDetails>
           </article>
         </div>
       </template>
-      <article v-for="(item, idx) in displayItems" v-else :key="getItemKey(item, idx)" class="data-table-card" :class="[getRowClass(item, idx), { 'data-table-card--clickable': rowIsClickable(item, idx) }]" @click="handleRowClick(item, idx)">
-        <div v-if="showNumberColumn" class="data-table-card__meta text-muted">
-          № {{ displayNumberOffset + idx + 1 }}
-        </div>
-        <div v-for="column in cardBodyColumns" :key="column.key" class="data-table-card__row">
-          <div v-if="column.label" class="data-table-card__label">{{ column.label }}</div>
-          <div class="data-table-card__value" :class="column.cellClass">
-            <slot :name="`cell-${column.key}`" :item="item" :index="idx" :column="column">
-              {{ getCellValue(item, column) }}
-            </slot>
-          </div>
-        </div>
-        <div v-if="actionsColumn" class="data-table-card__actions" @click.stop>
-          <slot :name="`cell-${actionsColumn.key}`" :item="item" :index="idx" :column="actionsColumn">
-            {{ getCellValue(item, actionsColumn) }}
-          </slot>
-        </div>
-        <DataTableRowDetails v-if="hasRowDetails" :open="rowExpanded(item, idx)" @click.stop><slot name="row-details" :item="item" :index="idx" /></DataTableRowDetails>
-      </article>
     </div>
 
     <div v-else class="table-responsive">
-      <table class="table table-hover align-middle mb-0" :class="tableClass">
+      <table class="table table-hover align-middle mb-0" :class="tableClass" :aria-label="ariaLabel || undefined">
         <thead class="data-table-header">
           <tr>
-            <th v-if="showNumberColumn" style="width: 50px;">№</th>
+            <th v-if="showNumberColumn" class="data-table__number">№</th>
             <th v-for="column in visibleColumns" :key="column.key" :class="[column.headerClass, { 'data-table-header--sortable': column.sortable }]" :style="column.headerStyle" :aria-sort="ariaSort(column)">
               <button v-if="column.sortable" type="button" class="data-table-sort" :class="{ 'data-table-sort--active': isSortedColumn(column) }" :aria-label="t('components.dataTable.sortColumn', { column: column.label })" @click="handleSort(column)">
                 <span>{{ column.label }}</span>
@@ -76,37 +58,27 @@
               <slot name="empty">{{ resolvedEmptyText }}</slot>
             </td>
           </tr>
-          <template v-else-if="useGroups">
-            <template v-for="(group, groupIndex) in displayGroups" :key="group.key">
-              <tr class="data-table-group">
-                <td :colspan="totalColumnCount">
-                  <slot name="group-header" :group="group">{{ group.label }}</slot>
-                </td>
-              </tr>
-              <tr v-for="(item, idx) in group.items" :key="groupedItemKey(group, item, idx)" :class="getRowClass(item, groupedItemIndex(groupIndex, idx))" @click="handleRowClick(item, groupedItemIndex(groupIndex, idx))">
-                <td v-if="showNumberColumn" class="text-muted">{{ groupedItemNumber(groupIndex, idx) }}</td>
+          <template v-for="{ group, rows } in rowBlocks" v-else :key="group?.key ?? 'flat'">
+            <tr v-if="group" class="data-table-group">
+              <td :colspan="totalColumnCount">
+                <slot name="group-header" :group="group">{{ group.label }}</slot>
+              </td>
+            </tr>
+            <template v-for="{ item, idx, key, attrs } in rows" :key="key">
+              <tr v-bind="attrs">
+                <td v-if="showNumberColumn" class="text-muted">{{ displayNumberOffset + idx + 1 }}</td>
                 <td v-for="column in visibleColumns" :key="column.key" :class="column.cellClass" :style="column.cellStyle">
-                  <slot :name="`cell-${column.key}`" :item="item" :index="groupedItemIndex(groupIndex, idx)" :column="column">
+                  <slot :name="`cell-${column.key}`" :item="item" :index="idx" :column="column">
                     {{ getCellValue(item, column) }}
                   </slot>
                 </td>
               </tr>
+              <tr v-if="hasRowDetails && !group" class="data-table-details-row" :class="{ 'data-table-details-row--open': rowExpanded(item, idx) }">
+                <td :colspan="totalColumnCount" class="data-table-details-cell">
+                  <DataTableRowDetails :open="rowExpanded(item, idx)"><slot name="row-details" :item="item" :index="idx" /></DataTableRowDetails>
+                </td>
+              </tr>
             </template>
-          </template>
-          <template v-for="(item, idx) in displayItems" v-else :key="getItemKey(item, idx)">
-            <tr :class="getRowClass(item, idx)" @click="handleRowClick(item, idx)">
-              <td v-if="showNumberColumn" class="text-muted">{{ displayNumberOffset + idx + 1 }}</td>
-              <td v-for="column in visibleColumns" :key="column.key" :class="column.cellClass" :style="column.cellStyle">
-                <slot :name="`cell-${column.key}`" :item="item" :index="idx" :column="column">
-                  {{ getCellValue(item, column) }}
-                </slot>
-              </td>
-            </tr>
-            <tr v-if="hasRowDetails" class="data-table-details-row" :class="{ 'data-table-details-row--open': rowExpanded(item, idx) }">
-              <td :colspan="totalColumnCount" class="data-table-details-cell">
-                <DataTableRowDetails :open="rowExpanded(item, idx)"><slot name="row-details" :item="item" :index="idx" /></DataTableRowDetails>
-              </td>
-            </tr>
           </template>
         </tbody>
         <tfoot v-if="hasFooter && hasRows">
@@ -148,6 +120,7 @@ const props = defineProps({
     type: Number,
     default: 0
   },
+  ariaLabel: { type: String, default: '' },
   tableClass: {
     type: String,
     default: ''
@@ -334,26 +307,23 @@ function rowIsClickable(item, idx) {
   return Boolean(props.clickable)
 }
 
-function getRowClass(item, idx) {
-  const classes = []
-
-  if (rowIsClickable(item, idx)) {
-    classes.push('table-row-click')
-  }
-  
-  if (typeof props.rowClass === 'function') {
-    const customClass = props.rowClass(item, idx)
-    if (customClass) classes.push(customClass)
-  } else if (props.rowClass) {
-    classes.push(props.rowClass)
-  }
-  
-  return classes.join(' ')
-}
-
-function handleRowClick(item, idx) {
-  if (rowIsClickable(item, idx)) {
+function rowAttributes(item, idx) {
+  const custom = typeof props.rowClass === 'function' ? props.rowClass(item, idx) : props.rowClass
+  if (!rowIsClickable(item, idx)) return { class: custom }
+  function activate() {
     emit('rowClick', item, idx)
+  }
+  return {
+    class: [custom, 'table-row-click', { 'data-table-card--clickable': useCards.value }],
+    role: useCards.value ? 'button' : undefined,
+    tabindex: 0,
+    onClick: activate,
+    onKeydown(event) {
+      // Клавиатурные события вложенных кнопок и полей обрабатывают сами элементы.
+      if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return
+      event.preventDefault()
+      if (!event.repeat) activate()
+    },
   }
 }
 
@@ -425,16 +395,6 @@ const displayGroups = computed(() => {
   }))
 })
 
-const groupedOffsets = computed(() => {
-  const offsets = []
-  let offset = 0
-  for (const group of displayGroups.value) {
-    offsets.push(offset)
-    offset += group.items.length
-  }
-  return offsets
-})
-
 const displayItems = computed(() => {
   if (useGroups.value) {
     return displayGroups.value.flatMap((group) => group.items)
@@ -453,17 +413,21 @@ const displayItems = computed(() => {
 const hasRows = computed(() => displayItems.value.length > 0)
 const showPagination = computed(() => props.enablePagination && !useGroups.value)
 
-function groupedItemIndex(groupIndex, itemIndex) {
-  return (groupedOffsets.value[groupIndex] || 0) + itemIndex
-}
-
-function groupedItemNumber(groupIndex, itemIndex) {
-  return displayNumberOffset.value + groupedItemIndex(groupIndex, itemIndex) + 1
-}
-
-function groupedItemKey(group, item, itemIndex) {
-  return `${group.key}:${props.getItemKey(item, itemIndex)}`
-}
+// Индекс слота сквозной, индекс в getItemKey локален для группы.
+const rowBlocks = computed(() => {
+  let index = 0
+  function block(group, items) {
+    const rows = items.map((item, localIndex) => {
+      const idx = index++
+      const key = props.getItemKey(item, localIndex)
+      return { item, idx, key, attrs: rowAttributes(item, idx) }
+    })
+    return { group, rows }
+  }
+  return useGroups.value
+    ? displayGroups.value.map(group => block(group, group.items))
+    : [block(null, displayItems.value)]
+})
 
 const displayNumberOffset = computed(() => {
   // При enablePagination смещение уже из currentPage — numberOffset не добавляем
@@ -476,6 +440,10 @@ const displayNumberOffset = computed(() => {
 </script>
 
 <style lang="scss" scoped>
+.data-table__number {
+  width: 50px;
+}
+
 .data-table-header {
   background-color: var(--color-secondary-background);
 }
@@ -548,6 +516,10 @@ const displayNumberOffset = computed(() => {
   border-bottom: 1px solid var(--ui-border, var(--color-border));
 }
 
+.data-table-flat {
+  display: contents;
+}
+
 .data-table-group-block {
   display: flex;
   flex-direction: column;
@@ -562,6 +534,11 @@ const displayNumberOffset = computed(() => {
 
 .table-row-click {
   cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
   
   &:hover {
     background-color: var(--color-hover-background);

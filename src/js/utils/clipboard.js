@@ -23,7 +23,7 @@ export async function copyTextToClipboard(text) {
   textarea.focus()
   textarea.select()
 
-  let copied = false
+  let copied
   try {
     copied = document.execCommand('copy')
   } finally {

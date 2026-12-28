@@ -52,33 +52,6 @@ export function getUsersFilterFields(roles = []) {
   ]
 }
 
-function resolveFilterDisplayValue(field, rawValue) {
-  if (rawValue === null || rawValue === undefined || rawValue === '') return ''
-  if (field.type === 'date') return String(rawValue)
-  if (field.type === 'select') {
-    const valueKey = field.valueKey || 'value'
-    const labelKey = field.labelKey || 'label'
-    const found = (field.options || []).find((opt) => {
-      const value = typeof opt === 'object' && opt !== null ? opt[valueKey] : opt
-      return String(value) === String(rawValue)
-    })
-    if (found && typeof found === 'object') return found[labelKey] ?? String(rawValue)
-    if (found != null) return String(found)
-    return String(rawValue)
-  }
-  return String(rawValue)
-}
-
-export function buildUsersFiltersTooltip(fields, filters) {
-  const parts = []
-  for (const field of fields) {
-    if (field.type === 'heading') continue
-    const display = resolveFilterDisplayValue(field, filters[field.key])
-    if (display) parts.push(display)
-  }
-  return parts.join(', ')
-}
-
 export function buildAdminUsersQueryParams(listState, pageSize) {
   const params = {
     page: listState.page,

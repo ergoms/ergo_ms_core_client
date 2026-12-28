@@ -1,3 +1,6 @@
+@use '../../../../scss/ui/breakpoints' as *;
+@use './admin-content-card';
+
 .admin-page {
   display: flex;
   flex-direction: column;
@@ -19,21 +22,6 @@
     font-size: 0.875rem;
     color: var(--color-secondary-text);
     margin: 0;
-  }
-}
-
-.content-card {
-  background: var(--color-primary-background);
-  border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
-  padding: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-
-  @media (width < $ui-bp-sm) {
-    padding: 1rem;
-    border-radius: 0.5rem;
   }
 }
 

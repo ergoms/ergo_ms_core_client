@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
     </div>
   </div>
 
-  <div @click="closeMenu" class="layout-overlay" :class="{ active: isOverlayVisible }" />
+  <button type="button" tabindex="-1" :aria-label="t('menu.sidebar.close')" :disabled="!isOverlayVisible" @click="closeMenu" class="layout-overlay" :class="{ active: isOverlayVisible }" />
   <component v-for="(plugin, index) in layoutPluginsRef" :key="index" :is="plugin" :isMenuCollapsed="isMenuCollapsed" :menuWidth="menuWidth" :menuRightEdge="menuRightEdge"/>
   <FloatingWidgetsHost :menu-right-edge="menuRightEdge" />
   <DevToolsWidget v-if="clientEnv.devToolsEnabled" />
@@ -373,6 +373,8 @@ onBeforeUnmount(() => {
 }
 
 .layout-overlay {
+  border: 0;
+  padding: 0;
   z-index: 1004;
 }
 

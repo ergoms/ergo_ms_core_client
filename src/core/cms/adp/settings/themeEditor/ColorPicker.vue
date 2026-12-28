@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, useId } from 'vue'
 import { Droplet } from '@lucide/vue'
 import { logError } from '@/js/utils/logError.js'
 import {
@@ -33,7 +33,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:value'])
 
-const colorInput = ref(null)
+const colorInputId = useId()
 const hasEyeDropper = ref(false)
 const draftText = ref(null)
 
@@ -97,7 +97,7 @@ const openEyeDropper = async () => {
 
 <template>
   <div class="color-picker">
-    <label class="color-picker__label">
+    <label class="color-picker__label" :for="colorInputId">
       <span class="color-picker__title">{{ label }}</span>
       <small v-if="description" class="color-picker__description">{{ description }}</small>
     </label>
@@ -105,11 +105,10 @@ const openEyeDropper = async () => {
       <div
         class="color-picker__preview"
         :class="{ 'color-picker__preview--disabled': disabled }"
-        :style="{ backgroundColor: displayValue }"
-        @click="!disabled && colorInput?.click()"
+        v-csp-style="{ backgroundColor: displayValue }"
       >
         <input
-          ref="colorInput"
+          :id="colorInputId"
           type="color"
           :value="hexValue"
           :disabled="disabled"
@@ -119,6 +118,7 @@ const openEyeDropper = async () => {
       </div>
       <input
         type="text"
+        :aria-label="label + ' (HEX)'"
         :value="displayValue"
         :disabled="disabled"
         class="form-control color-picker__text-input"
@@ -196,8 +196,14 @@ const openEyeDropper = async () => {
   }
 }
 
+.color-picker__preview:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .color-picker__native-input {
   position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   opacity: 0;

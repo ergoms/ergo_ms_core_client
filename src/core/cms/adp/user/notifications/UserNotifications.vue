@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useRouteQueryState } from '@/composables/useRouteQueryState.js'
+import { useListSearch } from '@/composables/useListSearch.js'
 import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, FilterX, Loader2, RefreshCw, Settings, } from '@lucide/vue'
 import { useNotificationsInbox } from '@/core/notifications/js/useNotificationsInbox.js'
 import { groupNotificationsByDate } from '@/core/notifications/js/groupByDate.js'
@@ -42,13 +42,14 @@ const {
   unarchive,
 } = useNotificationsInbox()
 
-const { state: filterState, patchState, resetState } = useRouteQueryState({
+const {
+  state: filterState, patchState, resetState, currentPage, goToPage, watchState,
+} = useListSearch({
   unread: { default: '', enum: ['', '1'] },
   source: { default: '' },
   archived: { default: '', enum: ['', '1'] },
-  q: { default: '' },
   page: { default: 1, type: 'number', min: 1 },
-}, { debounceKeys: ['q'] })
+})
 
 const searchDraft = ref('')
 
@@ -108,19 +109,7 @@ const sourceSelectOptions = computed(() => {
 
 const groupedItems = computed(() => groupNotificationsByDate(items.value))
 
-const currentPage = computed({
-  get: () => filterState.value.page,
-  set: (value) => {
-    const page = Math.max(1, Number(value) || 1)
-    patchState({ page }, { immediate: true })
-  },
-})
-
-const totalPages = computed(() => {
-  const size = listPageSize || 30
-  const total = Number(listTotal.value) || 0
-  return Math.max(1, Math.ceil(total / size))
-})
+const totalPages = computed(() => Math.max(1, Math.ceil(listTotal.value / listPageSize)))
 
 const headerBadge = computed(() => {
   if (hasUnread.value) return { text: String(unreadCount.value), tone: 'primary' }
@@ -160,26 +149,23 @@ function reloadFromFilters() {
   })
 }
 
-watch(
-  () => [
-    filterState.value.unread,
-    filterState.value.source,
-    filterState.value.archived,
-    filterState.value.q,
-    filterState.value.page,
-  ],
-  () => {
-    if (!filtersReady.value) return
-    reloadFromFilters()
-  },
-)
+watchState(() => {
+  if (filtersReady.value) reloadFromFilters()
+})
 
-async function handleMarkAllRead() {
-  if (sourceFilter.value) {
-    await markAllRead({ source_module: sourceFilter.value })
-  } else {
-    await markAllRead()
+watch([loading, filtersReady, listTotal], () => {
+  if (loading.value || !filtersReady.value) return
+  if (currentPage.value > totalPages.value) goToPage(totalPages.value)
+})
+
+watch(() => items.value.length, (size, previous) => {
+  if (previous && !size && !loading.value && listTotal.value > 0 && currentPage.value <= totalPages.value) {
+    reloadFromFilters()
   }
+})
+
+function handleMarkAllRead() {
+  return markAllRead({ source_module: sourceFilter.value })
 }
 
 function openNotificationSettings() {
@@ -214,19 +200,21 @@ async function handleArchive(id) {
     toast.error(t('settings.inbox.actionFailed'))
     return
   }
-  showUndoableSuccess(t('settings.inbox.archived'), {
+  showArchiveUndo(t('settings.inbox.archived'), [id])
+}
+
+function showArchiveUndo(message, ids, kind = 'notifications.archived') {
+  showUndoableSuccess(message, {
     group: ARCHIVE_UNDO_GROUP,
-    kind: 'notifications.archived',
+    kind,
     stackMax: clientEnv.toastUndoStackMax,
     undoAudit: {
-      kind: 'notifications.archived',
+      kind,
       label: t('settings.inbox.undoArchiveKind'),
       entityType: 'notification',
       sourceModule: 'core.notifications',
     },
-    onUndo: async () => {
-      await undoArchiveIds([id])
-    },
+    onUndo: () => undoArchiveIds(ids),
   })
 }
 
@@ -276,20 +264,7 @@ async function runGroupAction(group, action) {
   }
 
   if (action === 'archive' && archivedIds.length) {
-    showUndoableSuccess(`${label}: ${success}`, {
-      group: ARCHIVE_UNDO_GROUP,
-      kind: 'notifications.archived.group',
-      stackMax: clientEnv.toastUndoStackMax,
-      undoAudit: {
-        kind: 'notifications.archived.group',
-        label: t('settings.inbox.undoArchiveKind'),
-        entityType: 'notification',
-        sourceModule: 'core.notifications',
-      },
-      onUndo: async () => {
-        await undoArchiveIds(archivedIds)
-      },
-    })
+    showArchiveUndo(`${label}: ${success}`, archivedIds, 'notifications.archived.group')
     return
   }
 
@@ -353,7 +328,7 @@ onMounted(async () => {
             <RefreshCw :size="16" :class="{ spin: loading }" aria-hidden="true" />
           </button>
         </HoverTooltip>
-        <button v-if="hasUnread && !showArchived" type="button" class="btn btn-outline-primary btn-sm notif-page__mark-all" @click="handleMarkAllRead">
+        <button v-if="hasUnread && !showArchived" type="button" class="ui-btn ui-btn--primary notif-page__mark-all" @click="handleMarkAllRead">
           <CheckCheck :size="16" aria-hidden="true" />
           {{ sourceFilter ? t('settings.inbox.readByFilter') : t('settings.inbox.readAll') }}
         </button>
@@ -398,7 +373,7 @@ onMounted(async () => {
         <div v-if="items.length === 0" class="notif-page__empty text-muted">
           <BellOff :size="40" class="opacity-50" aria-hidden="true" />
           <p>{{ emptyTitle }}</p>
-          <button v-if="hasActiveFilters" type="button" class="btn btn-outline-secondary btn-sm notif-page__reset-empty" @click="resetFilters">
+          <button v-if="hasActiveFilters" type="button" class="ui-btn ui-btn--secondary notif-page__reset-empty" @click="resetFilters">
             <FilterX :size="14" aria-hidden="true" />
             {{ t('settings.inbox.resetFilters') }}
           </button>
@@ -439,7 +414,7 @@ onMounted(async () => {
             </ul>
           </section>
 
-          <Pagination v-if="listTotal > 0" v-model="currentPage" class="notif-page__pagination" :total-pages="totalPages" :total-items="listTotal" :page-size="listPageSize" :disabled="loading" variant="full" layout="toolbar"/>
+          <Pagination v-if="listTotal > 0" :model-value="currentPage" @update:model-value="goToPage" class="notif-page__pagination" :total-pages="totalPages" :total-items="listTotal" :page-size="listPageSize" :disabled="loading" variant="full" layout="toolbar"/>
         </template>
       </LoadingContentArea>
     </div>

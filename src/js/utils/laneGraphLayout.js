@@ -337,7 +337,7 @@ function routeEdges(items, byId) {
     const endY = portY(incoming[to.id] || [], from.id, to)
     const startX = laneGraphX(from.lane) + LANE_GRAPH_CARD_WIDTH
     const endX = laneGraphX(to.lane) - 3
-    let d = ''
+    let d
     let bad = false
     const style = to.linkStyles?.[from.id] || {}
     if (to.lane === from.lane && style.sibling) {

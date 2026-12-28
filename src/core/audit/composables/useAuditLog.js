@@ -1,3 +1,5 @@
+import { buildFilterTooltip } from '@/js/utils/filterTooltip.js'
+import { useServerPage } from '@/composables/useServerSearchList.js'
 import { ref, computed, watch, unref } from 'vue'
 import {
   useRouteQueryState,
@@ -69,23 +71,6 @@ function formatActorFilterLabel(fullLabel) {
   return variants.compactDisplay || variants.expandedDisplay || label
 }
 
-function resolveFilterDisplayValue(field, rawValue) {
-  if (rawValue === null || rawValue === undefined || rawValue === '') return ''
-  if (field.type === 'date') return String(rawValue)
-  if (field.type === 'select') {
-    const valueKey = field.valueKey || 'value'
-    const labelKey = field.labelKey || 'label'
-    const found = (field.options || []).find((opt) => {
-      const value = typeof opt === 'object' && opt !== null ? opt[valueKey] : opt
-      return String(value) === String(rawValue)
-    })
-    if (found && typeof found === 'object') return found[labelKey] ?? String(rawValue)
-    if (found != null) return String(found)
-    return String(rawValue)
-  }
-  return String(rawValue)
-}
-
 /**
  * @param {object} options
  * @param {import('vue').Ref<object|null>|object|null} [options.scopeParams]
@@ -115,13 +100,9 @@ export function useAuditLog(options = {}) {
     return fixed
   }
 
-  const isLoading = ref(false)
-  const isRefreshing = ref(false)
   const isQueryWatchReady = ref(false)
   const isReady = ref(false)
 
-  const events = ref([])
-  const totalEvents = ref(0)
   const rowsPerPage = ref(12)
 
   const modules = ref([])
@@ -131,57 +112,16 @@ export function useAuditLog(options = {}) {
   const selectedEvent = ref(null)
   const showDetailsModal = ref(false)
 
-  const routeQuery = syncRouteQuery
-    ? useRouteQueryState({
-      q: { default: '' },
-      page: { default: 1, type: 'number' },
-      module: { default: '' },
-      action: { default: '' },
-      severity: { default: '' },
-      actor: { default: '' },
-      date_from: { default: '' },
-      date_to: { default: '' },
-    }, { debounceKeys: ['q'], preserveKeys: ['tab'] })
-    : null
-
-  const localState = ref({
-    q: '',
-    page: 1,
-    module: '',
-    action: '',
-    severity: '',
-    actor: '',
-    date_from: '',
-    date_to: '',
-  })
-
-  const listState = routeQuery?.state ?? localState
-
-  const patchState = routeQuery?.patchState ?? ((patch, opts = {}) => {
-    const next = { ...localState.value, ...patch }
-    if (opts.immediate !== false && patch.page !== undefined) {
-      localState.value = next
-      return Promise.resolve()
-    }
-    localState.value = next
-    return Promise.resolve()
-  })
-
-  const watchState = routeQuery?.watchState ?? ((callback) => {
-    watch(
-      () => [
-        localState.value.q,
-        localState.value.page,
-        localState.value.module,
-        localState.value.action,
-        localState.value.severity,
-        localState.value.actor,
-        localState.value.date_from,
-        localState.value.date_to,
-      ],
-      () => callback(localState.value),
-    )
-  })
+  const { state: listState, patchState, watchState } = useRouteQueryState({
+    q: { default: '' },
+    page: { default: 1, type: 'number' },
+    module: { default: '' },
+    action: { default: '' },
+    severity: { default: '' },
+    actor: { default: '' },
+    date_from: { default: '' },
+    date_to: { default: '' },
+  }, { syncRouteQuery, debounceKeys: syncRouteQuery ? ['q'] : [], preserveKeys: ['tab'] })
 
   const searchQuery = computed(() => listState.value.q)
   const currentPage = computed(() => listState.value.page)
@@ -301,15 +241,9 @@ export function useAuditLog(options = {}) {
     return fields
   })
 
-  const auditFiltersTooltip = computed(() => {
-    const parts = []
-    for (const field of auditFilterFields.value) {
-      if (field.type === 'heading') continue
-      const display = resolveFilterDisplayValue(field, auditFilters.value[field.key])
-      if (display) parts.push(display)
-    }
-    return parts.join(', ')
-  })
+  const auditFiltersTooltip = computed(() =>
+    buildFilterTooltip(auditFilterFields.value, auditFilters.value),
+  )
 
   watch(
     () => listState.value.module,
@@ -408,32 +342,19 @@ export function useAuditLog(options = {}) {
     }
   }
 
-  async function loadEvents({ spinRefresh = false } = {}) {
-    if (spinRefresh) isRefreshing.value = true
-    isLoading.value = true
-    try {
-      const result = await apiClient.get(auditEndpoints.audit.events, buildListParams(), true)
-      const data = result?.data || {}
-      events.value = data.results || []
-      totalEvents.value = typeof data.count === 'number' ? data.count : 0
-
-      if (typeof data.page === 'number' && data.page >= 1 && data.page !== listState.value.page) {
-        await patchState({ page: data.page }, { immediate: true, silent: true })
-        return
-      }
-
-      if (events.value.length === 0 && listState.value.page > 1) {
-        await patchState({ page: 1 }, { immediate: true, silent: true })
-        await loadEvents({ spinRefresh })
-      }
-    } catch (error) {
+  const { rows: events, total: totalEvents, isLoading, isRefreshing, load: loadEvents } = useServerPage({
+    state: listState,
+    patchState,
+    pageSize: rowsPerPage,
+    fetchPage: async () => {
+      const response = await apiClient.get(auditEndpoints.audit.events, buildListParams())
+      return response.data || {}
+    },
+    onError: (error) => {
       logError('Аудит: не удалось загрузить журнал', error)
       toast.error(tGlobal('admin.audit.loadError'))
-    } finally {
-      isLoading.value = false
-      isRefreshing.value = false
-    }
-  }
+    },
+  })
 
   async function openDetails(event) {
     if (!event?.id) return
@@ -500,6 +421,7 @@ export function useAuditLog(options = {}) {
   }
 
   async function initialize() {
+    isQueryWatchReady.value = true
     // Таблица + лёгкий каталог параллельно. Инициаторы (до 500) — после первого
     // экрана, кроме случая когда фильтр actor уже в URL и нужен для подписи.
     const needsActorsUpfront = Boolean(listState.value.actor)
@@ -510,11 +432,10 @@ export function useAuditLog(options = {}) {
       loadActors()
     }
     isReady.value = true
-    isQueryWatchReady.value = true
   }
 
   watchState(() => {
-    if (!isQueryWatchReady.value || !isReady.value) {
+    if (!isQueryWatchReady.value) {
       return
     }
     loadEvents()

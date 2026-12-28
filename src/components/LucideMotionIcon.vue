@@ -7,6 +7,7 @@
  */
 import { computed, getCurrentInstance, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import LucideIcon from '@/components/LucideIcon.vue'
+import { lucideSize } from '@/js/lucideShared.js'
 import { LUCIDE_STROKE_WIDTH } from '@/config/coreIconNames.js'
 import { useUiModes } from '@/composables/useUiModes.js'
 import { normalizeLucideIconName } from '@/js/lucideIconLoader.js'
@@ -94,25 +95,7 @@ const motionContext = {
   },
 }
 
-const sizePx = computed(() => {
-  const raw = props.size
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return String(Math.round(raw))
-  }
-  const text = String(raw ?? '').trim()
-  if (/^\d+(\.\d+)?$/.test(text)) {
-    return String(Math.round(Number(text)))
-  }
-  return ''
-})
-
-const sizeCss = computed(() => {
-  if (sizePx.value) {
-    return `${sizePx.value}px`
-  }
-  const text = String(props.size ?? '').trim()
-  return text || '1em'
-})
+const iconSize = computed(() => lucideSize(props.size))
 
 const showStatic = computed(() => reducedMotionActive.value || !MotionIcon.value)
 
@@ -281,29 +264,11 @@ onBeforeUnmount(detach)
 
 <template>
   <LucideIcon v-if="showStatic" :name="name" :size="size" :stroke-width="strokeWidth" :icon-class="iconClass"/>
-  <span v-else ref="hostRef" class="icon-flex lucide-icon-host" :data-icon-size="sizePx || null" v-csp-style="sizePx ? undefined : { width: sizeCss, height: sizeCss }">
+  <span v-else ref="hostRef" class="icon-flex lucide-icon-host" :data-icon-size="iconSize.pixels" v-csp-style="iconSize.style">
     <component :is="MotionIcon" :size="size" :stroke-width="strokeWidth" :class="iconClass"/>
   </span>
 </template>
 
 <style scoped lang="scss">
-.lucide-icon-host {
-  width: 1em;
-  height: 1em;
-  line-height: 0;
-
-  @for $size from 10 through 64 {
-    &[data-icon-size='#{$size}'] {
-      width: #{$size}px;
-      height: #{$size}px;
-    }
-  }
-
-  :deep(svg) {
-    display: block;
-    width: 100%;
-    height: 100%;
-    aspect-ratio: 1;
-  }
-}
+@use './lucide-icon';
 </style>

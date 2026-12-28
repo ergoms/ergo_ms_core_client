@@ -1,12 +1,9 @@
 import { computed } from 'vue'
-import { getSessionClaim } from '@/core/cms/js/tokenStorage.js'
+import { accountStorageKey } from '@/core/cms/js/tokenStorage.js'
 
 export const EXTERNAL_LINKS_CHANGE_EVENT = 'ergo:external-links-change'
 
-export const externalLinkSettingsKey = computed(() => {
-  const publicId = getSessionClaim('user_public_id')
-  return publicId ? `ergo:external-links:${publicId}` : null
-})
+export const externalLinkSettingsKey = computed(() => accountStorageKey('ergo:external-links'))
 
 export function readExternalLinkPreferences() {
   const key = externalLinkSettingsKey.value

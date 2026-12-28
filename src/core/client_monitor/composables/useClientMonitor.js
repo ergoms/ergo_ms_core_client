@@ -1,4 +1,6 @@
-import { ref, computed, watch } from 'vue'
+import { buildFilterTooltip } from '@/js/utils/filterTooltip.js'
+import { useServerPage } from '@/composables/useServerSearchList.js'
+import { ref, computed } from 'vue'
 import {
   useRouteQueryState,
   filtersObjectFromState,
@@ -51,23 +53,6 @@ export function getClientMonitorColumns() {
   ]
 }
 
-function resolveFilterDisplayValue(field, rawValue) {
-  if (rawValue === null || rawValue === undefined || rawValue === '') return ''
-  if (field.type === 'date') return String(rawValue)
-  if (field.type === 'select') {
-    const valueKey = field.valueKey || 'value'
-    const labelKey = field.labelKey || 'label'
-    const found = (field.options || []).find((opt) => {
-      const value = typeof opt === 'object' && opt !== null ? opt[valueKey] : opt
-      return String(value) === String(rawValue)
-    })
-    if (found && typeof found === 'object') return found[labelKey] ?? String(rawValue)
-    if (found != null) return String(found)
-    return String(rawValue)
-  }
-  return String(rawValue)
-}
-
 /**
  * @param {object} [options]
  * @param {boolean} [options.syncRouteQuery=true]
@@ -76,13 +61,8 @@ export function useClientMonitor(options = {}) {
   const toast = useToast()
   const syncRouteQuery = options.syncRouteQuery !== false
 
-  const isLoading = ref(false)
-  const isRefreshing = ref(false)
   const isQueryWatchReady = ref(false)
-  const isReady = ref(false)
 
-  const sessions = ref([])
-  const totalSessions = ref(0)
   const pageSize = ref(50)
 
   const selectedSession = ref(null)
@@ -95,43 +75,13 @@ export function useClientMonitor(options = {}) {
   const eventsHasNext = ref(false)
   const eventsPageSize = 100
 
-  const routeQuery = syncRouteQuery
-    ? useRouteQueryState({
-      q: { default: '' },
-      page: { default: 1, type: 'number' },
-      has_errors: { default: '', enum: ['', '1'] },
-      date_from: { default: '' },
-      date_to: { default: '' },
-    }, { debounceKeys: ['q'], preserveKeys: ['tab'] })
-    : null
-
-  const localState = ref({
-    q: '',
-    page: 1,
-    has_errors: '',
-    date_from: '',
-    date_to: '',
-  })
-
-  const listState = routeQuery?.state ?? localState
-
-  const patchState = routeQuery?.patchState ?? ((patch) => {
-    localState.value = { ...localState.value, ...patch }
-    return Promise.resolve()
-  })
-
-  const watchState = routeQuery?.watchState ?? ((callback) => {
-    watch(
-      () => [
-        localState.value.q,
-        localState.value.page,
-        localState.value.has_errors,
-        localState.value.date_from,
-        localState.value.date_to,
-      ],
-      () => callback(localState.value),
-    )
-  })
+  const { state: listState, patchState, watchState } = useRouteQueryState({
+    q: { default: '' },
+    page: { default: 1, type: 'number' },
+    has_errors: { default: '', enum: ['', '1'] },
+    date_from: { default: '' },
+    date_to: { default: '' },
+  }, { syncRouteQuery, debounceKeys: syncRouteQuery ? ['q'] : [], preserveKeys: ['tab'] })
 
   const searchQuery = computed(() => listState.value.q)
   const currentPage = computed(() => listState.value.page)
@@ -162,15 +112,9 @@ export function useClientMonitor(options = {}) {
     { type: 'date', key: 'dateTo', label: tGlobal('admin.clientMonitor.dateTo') },
   ])
 
-  const monitorFiltersTooltip = computed(() => {
-    const parts = []
-    for (const field of monitorFilterFields.value) {
-      if (field.type === 'heading') continue
-      const display = resolveFilterDisplayValue(field, monitorFilters.value[field.key])
-      if (display) parts.push(display)
-    }
-    return parts.join(', ')
-  })
+  const monitorFiltersTooltip = computed(() =>
+    buildFilterTooltip(monitorFilterFields.value, monitorFilters.value),
+  )
 
   const getItemKey = (item) => item.public_id
 
@@ -194,27 +138,19 @@ export function useClientMonitor(options = {}) {
     return params
   }
 
-  async function loadSessions({ spinRefresh = false } = {}) {
-    if (spinRefresh) isRefreshing.value = true
-    isLoading.value = true
-    try {
+  const { rows: sessions, total: totalSessions, isLoading, isRefreshing, load: loadSessions } = useServerPage({
+    state: listState,
+    patchState,
+    pageSize: pageSize,
+    fetchPage: async () => {
       const response = await apiClient.get(ep.clientMonitor.sessions, buildListParams())
-      const data = response.data || {}
-      sessions.value = data.results || []
-      totalSessions.value = data.count || 0
-
-      if (sessions.value.length === 0 && listState.value.page > 1) {
-        await patchState({ page: 1 }, { immediate: true, silent: true })
-        await loadSessions({ spinRefresh })
-      }
-    } catch (error) {
+      return response.data || {}
+    },
+    onError: (error) => {
       logError(tGlobal('admin.clientMonitor.loadError'), error)
       toast.error(tGlobal('admin.clientMonitor.loadError'))
-    } finally {
-      isLoading.value = false
-      isRefreshing.value = false
-    }
-  }
+    },
+  })
 
   async function openSession(session) {
     if (!session?.public_id) return
@@ -338,13 +274,12 @@ export function useClientMonitor(options = {}) {
   }
 
   async function initialize() {
-    await loadSessions()
-    isReady.value = true
     isQueryWatchReady.value = true
+    await loadSessions()
   }
 
   watchState(() => {
-    if (!isQueryWatchReady.value || !isReady.value) {
+    if (!isQueryWatchReady.value) {
       return
     }
     void loadSessions()

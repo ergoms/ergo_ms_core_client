@@ -271,19 +271,7 @@ export async function fetchBatch(publicIds) {
   return promise
 }
 
-export function seedFromUsers(users) {
-  if (!Array.isArray(users)) {
-    return
-  }
-
-  mergeSnapshot(
-    users.map((user) => ({
-      public_id: user.public_id,
-      is_online: user.is_online,
-      last_seen: user.last_seen,
-    })),
-  )
-}
+export const seedFromUsers = mergeSnapshot
 
 export function resetPresenceStore() {
   if (flushTimer) {

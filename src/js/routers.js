@@ -18,6 +18,7 @@ import { consumePostLoginReturnPath, savePostLoginReturnPath, } from '@/core/cms
 import { accessDeniedState } from './accessDeniedState'
 import { denyRouteAccess, isConcealedNotFoundRedirect } from './routeConcealment.js'
 import { finishRouteProgress, startRouteProgress } from '@/js/routeProgressState.js'
+import { runRouteGuard } from '@/js/runRouteGuard.js'
 import { runSessionScopeGuard } from '@/js/session/sessionScopeGuard.js'
 import { whenSessionReady } from '@/js/bootstrapSession.js'
 import { teGlobal, tGlobal } from '@/i18n/index.js'
@@ -54,16 +55,6 @@ async function getCachedRouteGuards() {
   return cachedRouteGuards
 }
 
-function resolveInnerGuardOutcome(result, aborted, redirect) {
-  if (result === false || aborted) {
-    return false
-  }
-  if (result && result !== true) {
-    return result
-  }
-  return redirect || null
-}
-
 /**
  * Вызывает route guards всех модулей по порядку (алфавит по имени модуля).
  * @returns {Promise<object|false|null>} redirect для router, false или null
@@ -71,46 +62,12 @@ function resolveInnerGuardOutcome(result, aborted, redirect) {
 async function runModuleRouteGuards(to, from) {
   const guards = await getCachedRouteGuards()
   for (let i = 0; i < guards.length; i++) {
-    let redirect = null
-    let aborted = false
-    const result = await guards[i](to, from, (redirectTo) => {
-      if (redirectTo === false) {
-        aborted = true
-        return
-      }
-      if (typeof redirectTo === 'string' || (redirectTo && typeof redirectTo === 'object')) {
-        redirect = redirectTo
-      }
-    })
-    const outcome = resolveInnerGuardOutcome(result, aborted, redirect)
+    const outcome = await runRouteGuard(guards[i], to, from)
     if (outcome != null) {
       return outcome
     }
   }
   return null
-}
-
-/**
- * Platform session-scope: meta.requiresSessionScope / requiresActiveSessionScope.
- * Welcome/home — из bridge (session.scope_entry_routes).
- * @returns {Promise<object|false|null>}
- */
-async function runPlatformSessionScopeGuard(to, from) {
-  let redirect = null
-  let aborted = false
-  await runSessionScopeGuard(to, from, (redirectTo) => {
-    if (redirectTo === false) {
-      aborted = true
-      return
-    }
-    if (typeof redirectTo === 'string' || (redirectTo && typeof redirectTo === 'object')) {
-      redirect = redirectTo
-    }
-  })
-  if (aborted) {
-    return false
-  }
-  return redirect
 }
 
 async function getCachedPermissionRules() {
@@ -372,7 +329,7 @@ function setupRouterGuards(router) {
         }
       }
 
-      const scopeRedirect = await runPlatformSessionScopeGuard(to, from)
+      const scopeRedirect = await runRouteGuard(runSessionScopeGuard, to, from)
       if (scopeRedirect === false) {
         return false
       }

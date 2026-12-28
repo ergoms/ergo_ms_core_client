@@ -238,6 +238,12 @@ export const useUserStore = defineStore('userStore', () => {
   }
 
   // Загрузка полного профиля пользователя
+  function applyProfile(data) {
+    profile.value = profileService.formatProfileData(data)
+    updateUserData(data)
+    return profile.value
+  }
+
   const loadProfile = async (force = false) => {
     // Если профиль уже загружается, ждем завершения
     if (loadProfilePromise) {
@@ -252,10 +258,7 @@ export const useUserStore = defineStore('userStore', () => {
     // Создаем новый промис загрузки профиля
     loadProfilePromise = (async () => {
       try {
-        const profileData = await profileService.getProfile()
-        profile.value = profileService.formatProfileData(profileData)
-        updateUserData(profileData)
-        return profile.value
+        return applyProfile(await profileService.getProfile())
       } catch (error) {
         logError('Ошибка загрузки профиля:', error)
         // Не показываем ошибку пользователю, профиль может быть пустым
@@ -294,17 +297,15 @@ export const useUserStore = defineStore('userStore', () => {
   }
 
   // Обновление профиля
-  const updateProfile = async (profileData) => {
+  const updateProfile = async (profileData, { notify = true } = {}) => {
     try {
       isLoading.value = true
-      await profileService.updateProfile(profileData)
-      await loadProfile(true)
-      toast.success(tGlobal('settings.profile.updated'))
-      return profile.value
-
+      const updated = applyProfile(await profileService.updateProfile(profileData))
+      if (notify) toast.success(tGlobal('settings.profile.updated'))
+      return updated
     } catch (error) {
       logError('Ошибка обновления профиля:', error)
-      toast.error(tGlobal('settings.profile.saveError'))
+      if (notify) toast.error(tGlobal('settings.profile.saveError'))
       throw error
     } finally {
       isLoading.value = false

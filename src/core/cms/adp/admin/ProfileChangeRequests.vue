@@ -1,7 +1,9 @@
 ﻿<script setup>
 import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { ref, computed, onMounted } from 'vue'
-import { useRouteQueryState } from '@/composables/useRouteQueryState.js'
+import { ref, computed } from 'vue'
+import { useAdminStatusList } from '@/core/cms/adp/admin/js/useAdminStatusList.js'
+import { useBreakpoint } from '@/composables/useBreakpoint.js'
+import IconActionButton from '@/components/IconActionButton.vue'
 import { useToast } from '@/js/utils/toast.js'
 import { Check, X, AlertCircle } from '@lucide/vue'
 import DataTable from '@/components/DataTable.vue'
@@ -14,8 +16,6 @@ import HoverTooltip from '@/components/HoverTooltip.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { formatDateTime } from '@/js/utils/timeUtils.js'
 import { confirmAction } from '@/js/utils/confirm.js'
-import { checkAccessToAdminPanel } from '@/core/cms/adp/admin/js/adminAccessApi.js'
-import { accessDeniedState } from '@/js/accessDeniedState'
 import { tGlobal } from '@/i18n/index.js'
 import {
   fetchAdminProfileChangeRequests,
@@ -32,28 +32,20 @@ const breadcrumbItems = computed(() => [
   { label: t('admin.profileChange.breadcrumb') },
 ])
 
-const hasAdminAccess = ref(false)
-const isCheckingAccess = ref(true)
-const isLoading = ref(false)
-const rows = ref([])
-const totalItems = ref(0)
+const { isSmUp } = useBreakpoint()
 const pendingCount = ref(0)
 const profileSelfEditEnabled = ref(true)
-const rowsPerPage = ref(12)
-const isQueryWatchReady = ref(false)
-
-const { state: listState, patchState, watchState } = useRouteQueryState({
-  q: { default: '' },
-  page: { default: 1, type: 'number' },
+const {
+  hasAdminAccess, isCheckingAccess, rows, totalItems, rowsPerPage, isLoading, load: loadRequests,
+  searchQuery, currentPage, statusFilter, handleSearchQuery, goToPage,
+} = useAdminStatusList({
   status: { default: 'pending', enum: ['all', 'pending', 'approved', 'rejected'] },
-}, { debounceKeys: ['q'] })
-
-const searchQuery = computed(() => listState.value.q)
-const currentPage = computed(() => listState.value.page)
-const statusFilter = computed({
-  get: () => listState.value.status,
-  set: (value) => {
-    patchState({ status: value }, { immediate: true })
+  fetchItems: fetchAdminProfileChangeRequests,
+  itemsKey: 'requests',
+  loadError: 'admin.profileChange.loadError',
+  onSummary(data) {
+    pendingCount.value = data.pending_count ?? 0
+    profileSelfEditEnabled.value = data.profile_self_edit_enabled !== false
   },
 })
 
@@ -96,9 +88,9 @@ const columns = [
   { key: 'current_phone', label: tGlobal('admin.profileChange.colCurrentPhone'), hideBelow: 'lg' },
   { key: 'phone', label: tGlobal('admin.profileChange.colNewPhone'), hideBelow: 'md' },
   { key: 'comment', label: tGlobal('admin.profileChange.colComment'), hideOnCompact: true },
-  { key: 'status', label: tGlobal('admin.profileChange.colStatus'), headerStyle: { textAlign: 'center' }, cellStyle: { textAlign: 'center' } },
-  { key: 'created_at', label: tGlobal('admin.profileChange.colCreated'), headerStyle: { textAlign: 'center' }, cellStyle: { textAlign: 'center' }, hideBelow: 'md' },
-  { key: 'actions', label: tGlobal('admin.profileChange.colActions'), headerStyle: { textAlign: 'right' }, cellStyle: { textAlign: 'right' } },
+  { key: 'status', label: tGlobal('admin.profileChange.colStatus'), headerClass: 'text-center', cellClass: 'text-center' },
+  { key: 'created_at', label: tGlobal('admin.profileChange.colCreated'), headerClass: 'text-center', cellClass: 'text-center', hideBelow: 'md' },
+  { key: 'actions', label: tGlobal('admin.profileChange.colActions'), headerClass: 'text-end', cellClass: 'text-end' },
 ]
 
 const getItemKey = (item) => item.id
@@ -112,73 +104,6 @@ const isChanged = (currentValue, newValue) => {
   const current = typeof currentValue === 'string' ? currentValue.trim() : currentValue
   const next = typeof newValue === 'string' ? newValue.trim() : newValue
   return Boolean(next) && current !== next
-}
-
-const loadRequests = async () => {
-  isLoading.value = true
-  try {
-    const data = await fetchAdminProfileChangeRequests({
-      page: currentPage.value,
-      page_size: rowsPerPage.value,
-      q: searchQuery.value.trim() || undefined,
-      status: statusFilter.value === 'all' ? undefined : statusFilter.value,
-    })
-    rows.value = data.requests || []
-    totalItems.value = data.total ?? rows.value.length
-    pendingCount.value = data.pending_count ?? 0
-    profileSelfEditEnabled.value = data.profile_self_edit_enabled !== false
-    if (data.page && data.page !== listState.value.page) {
-      await patchState({ page: data.page }, { immediate: true, silent: true })
-    }
-  } catch (error) {
-    logError('Ошибка загрузки заявок на изменение данных профиля:', error)
-    toast.error(tGlobal('admin.profileChange.loadError'))
-  } finally {
-    isLoading.value = false
-  }
-}
-
-onMounted(async () => {
-  try {
-    const accessData = await checkAccessToAdminPanel()
-    if (!accessData.access_to_panel) {
-      toast.error(tGlobal('admin.users.noAdminAccess'))
-      accessDeniedState.active = true
-      accessDeniedState.title = tGlobal('admin.access.deniedTitle')
-      accessDeniedState.message = tGlobal('admin.access.adminRequired')
-      return
-    }
-    hasAdminAccess.value = true
-    isCheckingAccess.value = false
-    await loadRequests()
-  } catch (error) {
-    logError('Ошибка проверки прав доступа:', error)
-    toast.error(tGlobal('admin.users.accessCheckError'))
-    accessDeniedState.active = true
-    accessDeniedState.title = tGlobal('admin.access.deniedTitle')
-    accessDeniedState.message = tGlobal('admin.users.accessCheckFailed')
-  } finally {
-    isQueryWatchReady.value = true
-  }
-})
-
-watchState(() => {
-  if (!isQueryWatchReady.value || !hasAdminAccess.value) {
-    return
-  }
-  loadRequests()
-})
-
-const handlePageChange = (page) => {
-  patchState({ page: Number(page) }, { immediate: true })
-}
-
-const handleSearchQuery = (query) => {
-  patchState({ q: query })
-}
-
-const handleStatusFilterChange = () => {
-  patchState({ status: statusFilter.value }, { immediate: true })
 }
 
 const handleApprove = async (item) => {
@@ -276,20 +201,20 @@ const handleReject = async (item) => {
             <SearchInput id="profile-change-requests-search" :model-value="searchQuery" layout="fixed" :placeholder="t('admin.profileChange.searchPlaceholder')" :show-icon="true" background="primary" focus-border="primary" @update:model-value="handleSearchQuery"/>
             <div class="status-filter">
               <HoverTooltip :text="t('admin.profileChange.statusTooltip')">
-                <SelectBox id="profile-change-requests-status" v-model="statusFilter" :options="STATUS_OPTIONS" value-key="id" label-key="name" :include-all-option="false" @update:model-value="handleStatusFilterChange"/>
+                <SelectBox id="profile-change-requests-status" v-model="statusFilter" :options="STATUS_OPTIONS" value-key="id" label-key="name" :include-all-option="false" :aria-label="t('admin.profileChange.statusTooltip')"/>
               </HoverTooltip>
             </div>
           </div>
         </div>
 
         <LoadingContentArea :loading="isLoading">
-          <DataTable :items="rows" :columns="columns" :items-per-page="rowsPerPage" :current-page="currentPage" :total-items="totalItems" :empty-text="tableEmptyText" :get-item-key="getItemKey" :enable-pagination="true" @update:current-page="handlePageChange">
+          <DataTable :items="rows" :columns="columns" :items-per-page="rowsPerPage" :current-page="currentPage" :total-items="totalItems" :empty-text="tableEmptyText" :get-item-key="getItemKey" :enable-pagination="true" @update:current-page="goToPage">
             <template #cell-user="{ item }">
               <div class="d-flex align-items-center gap-3">
                 <UserAvatar :user-ref="item.public_id" :title="item.current_full_name || item.username" :size="32"/>
                 <div class="d-flex flex-column min-w-0">
                   <span class="fw-semibold">{{ item.current_full_name || item.username }}</span>
-                  <small class="text-muted">{{ item.username }} · {{ item.user_email || '—' }}</small>
+                  <small class="text-muted">{{ item.username }} — {{ item.user_email || '—' }}</small>
                 </div>
               </div>
             </template>
@@ -348,16 +273,21 @@ const handleReject = async (item) => {
 
             <template #cell-actions="{ item }">
               <div v-if="item.status === 'pending'" class="actions-cell">
-                <HoverTooltip :text="t('admin.profileChange.approve')">
-                  <button type="button" class="btn-action" :aria-label="t('admin.profileChange.approve')" @click.stop="handleApprove(item)">
-                    <Check :size="15" />
-                  </button>
-                </HoverTooltip>
-                <HoverTooltip :text="t('admin.profileChange.reject')">
-                  <button type="button" class="btn-action btn-action--delete" :aria-label="t('admin.profileChange.reject')" @click.stop="handleReject(item)">
-                    <X :size="15" />
-                  </button>
-                </HoverTooltip>
+                <IconActionButton
+                  :icon="Check"
+                  :size="isSmUp ? 'sm' : 'lg'"
+                  :text="t('admin.profileChange.approve')"
+                  :aria-label="[t('admin.profileChange.approve'), item.username].join(' ')"
+                  @click="handleApprove(item)"
+                />
+                <IconActionButton
+                  :icon="X"
+                  :size="isSmUp ? 'sm' : 'lg'"
+                  :text="t('admin.profileChange.reject')"
+                  :aria-label="[t('admin.profileChange.reject'), item.username].join(' ')"
+                  variant="danger"
+                  @click="handleReject(item)"
+                />
               </div>
               <span v-else class="text-muted">—</span>
             </template>

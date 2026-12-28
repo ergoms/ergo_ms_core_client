@@ -11,6 +11,15 @@ import { ModuleLoader } from '../core/ModuleLoader.js'
 
 import { logError, logWarn } from '@/js/utils/logError.js'
 
+function matchesRoute(rule, to) {
+  try {
+    return rule.match(to)
+  } catch (error) {
+    logError('Ошибка при проверке правила:', error)
+    return false
+  }
+}
+
 export class PermissionRulesManager extends ModuleLoader {
   constructor() {
     super()
@@ -113,14 +122,7 @@ export class PermissionRulesManager extends ModuleLoader {
    * @returns {Object|null}
    */
   findMatchingRule(to) {
-    return this.rules.find((rule) => {
-      try {
-        return rule.match(to)
-      } catch (error) {
-        logError(`Ошибка при проверке правила:`, error)
-        return false
-      }
-    }) || null
+    return this.rules.find(rule => matchesRoute(rule, to)) || null
   }
 
   /**
@@ -129,14 +131,7 @@ export class PermissionRulesManager extends ModuleLoader {
    * @returns {Array}
    */
   findAllMatchingRules(to) {
-    return this.rules.filter((rule) => {
-      try {
-        return rule.match(to)
-      } catch (error) {
-        logError(`Ошибка при проверке правила:`, error)
-        return false
-      }
-    })
+    return this.rules.filter(rule => matchesRoute(rule, to))
   }
 
   /**

@@ -1,0 +1,19 @@
+.lucide-icon-host {
+  width: 1em;
+  height: 1em;
+  line-height: 0;
+
+  @for $size from 10 through 64 {
+    &[data-icon-size='#{$size}'] {
+      width: #{$size}px;
+      height: #{$size}px;
+    }
+  }
+
+  :deep(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: 1;
+  }
+}

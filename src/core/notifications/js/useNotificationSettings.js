@@ -1,74 +1,32 @@
-/**
- * Композабл панели настроек уведомлений.
- *
- * Загружает секции каталога (модули -> категории -> события, 2 канала),
- * хранит локальное состояние чекбоксов и сохраняет изменения
- * с debounce-батчингом (optimistic UI, откат при ошибке).
- */
-
-import { computed, ref } from 'vue'
-import { notificationsApi } from './notifications-api'
+import { computed, onScopeDispose, ref } from 'vue'
+import { clampSidebarActivityDays, SIDEBAR_ACTIVITY_DAYS_DEFAULT } from './sidebarActivity.js'
+import { AUTO_ARCHIVE_DEFAULT, channelEditable, clampAutoArchiveDays } from './notificationPreferences.js'
+import { notificationsApi } from './notifications-api.js'
 import { setSidebarActivityDays as applyInboxSidebarActivityDays } from './useNotificationsInbox.js'
 
 const SAVE_DEBOUNCE_MS = 400
-const SIDEBAR_ACTIVITY_DAYS_MIN = 1
-const SIDEBAR_ACTIVITY_DAYS_MAX = 7
-const SIDEBAR_ACTIVITY_DAYS_DEFAULT = 3
-const AUTO_ARCHIVE_DAYS_PRESETS = [7, 14, 30, 60, 90]
-const AUTO_ARCHIVE_DAYS_DEFAULT = 14
 
-function clampSidebarActivityDays(value) {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return SIDEBAR_ACTIVITY_DAYS_DEFAULT
-  return Math.min(
-    SIDEBAR_ACTIVITY_DAYS_MAX,
-    Math.max(SIDEBAR_ACTIVITY_DAYS_MIN, Math.round(n)),
-  )
-}
-
-function clampAutoArchiveDays(value) {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return AUTO_ARCHIVE_DAYS_DEFAULT
-  if (AUTO_ARCHIVE_DAYS_PRESETS.includes(n)) return n
-  return AUTO_ARCHIVE_DAYS_PRESETS.reduce((best, preset) => (
-    Math.abs(preset - n) < Math.abs(best - n) ? preset : best
-  ))
-}
-
-export function useNotificationSettings() {
+export function useNotificationSettings(onSaveError) {
   const loading = ref(true)
   const saving = ref(false)
   const loadError = ref(false)
   const globalSwitches = ref({ in_app: true, email: true })
   const sections = ref([])
-  const sidebarActivityDays = ref(SIDEBAR_ACTIVITY_DAYS_DEFAULT)
-  const autoArchiveDays = ref(AUTO_ARCHIVE_DAYS_DEFAULT)
-
-  let pendingItems = new Map()
-  let pendingGlobal = {}
-  let pendingSidebarActivityDays = null
-  let pendingAutoArchiveDays = null
+  const sidebarDays = ref(SIDEBAR_ACTIVITY_DAYS_DEFAULT)
+  const archiveDays = ref(AUTO_ARCHIVE_DEFAULT)
+  let pending = new Map()
   let saveTimer = null
-  let onSaveError = null
-
-  const hasSections = computed(() => sections.value.length > 0)
 
   async function load() {
     loading.value = true
     loadError.value = false
     try {
-      const response = await notificationsApi.getPreferences()
-      const data = response?.data ?? {}
-      globalSwitches.value = { in_app: true, email: true, ...(data.global || {}) }
+      const { data } = await notificationsApi.getPreferences()
+      globalSwitches.value = { in_app: true, email: true, ...data.global }
       sections.value = Array.isArray(data.sections) ? data.sections : []
-      const days = clampSidebarActivityDays(
-        data.sidebar_activity_days ?? SIDEBAR_ACTIVITY_DAYS_DEFAULT,
-      )
-      sidebarActivityDays.value = days
-      applyInboxSidebarActivityDays(days, { reload: false })
-      autoArchiveDays.value = clampAutoArchiveDays(
-        data.auto_archive_days ?? AUTO_ARCHIVE_DAYS_DEFAULT,
-      )
+      sidebarDays.value = clampSidebarActivityDays(data.sidebar_activity_days ?? SIDEBAR_ACTIVITY_DAYS_DEFAULT)
+      applyInboxSidebarActivityDays(sidebarDays.value)
+      archiveDays.value = clampAutoArchiveDays(data.auto_archive_days ?? AUTO_ARCHIVE_DEFAULT)
     } catch {
       loadError.value = true
       sections.value = []
@@ -77,130 +35,89 @@ export function useNotificationSettings() {
     }
   }
 
-  function scheduleSave() {
-    if (saveTimer) clearTimeout(saveTimer)
+  function change(key, target, field, value, addToPayload) {
+    if (target[field] === value) return
+    const previous = pending.get(key)?.previous ?? target[field]
+    pending.set(key, { target, field, previous, value, addToPayload })
+    target[field] = value
+    clearTimeout(saveTimer)
     saveTimer = setTimeout(flush, SAVE_DEBOUNCE_MS)
   }
 
   async function flush() {
+    clearTimeout(saveTimer)
     saveTimer = null
-    const hasSidebarDays = pendingSidebarActivityDays != null
-    const hasArchiveDays = pendingAutoArchiveDays != null
-    if (
-      !pendingItems.size
-      && !Object.keys(pendingGlobal).length
-      && !hasSidebarDays
-      && !hasArchiveDays
-    ) {
-      return
-    }
+    if (saving.value || !pending.size) return
 
+    const batch = pending
+    pending = new Map()
     const payload = {}
-    if (Object.keys(pendingGlobal).length) payload.global = { ...pendingGlobal }
-    if (pendingItems.size) payload.items = Array.from(pendingItems.values())
-    if (hasSidebarDays) payload.sidebar_activity_days = pendingSidebarActivityDays
-    if (hasArchiveDays) payload.auto_archive_days = pendingAutoArchiveDays
-
-    const savedSidebarDays = pendingSidebarActivityDays
-    const savedArchiveDays = pendingAutoArchiveDays
-    pendingItems = new Map()
-    pendingGlobal = {}
-    pendingSidebarActivityDays = null
-    pendingAutoArchiveDays = null
-
+    for (const { addToPayload, value } of batch.values()) addToPayload(payload, value)
     saving.value = true
     try {
-      const resp = await notificationsApi.patchPreferences(payload)
-      if (savedSidebarDays != null) {
-        const days = clampSidebarActivityDays(
-          resp?.data?.sidebar_activity_days ?? savedSidebarDays,
-        )
-        sidebarActivityDays.value = days
-        applyInboxSidebarActivityDays(days, { reload: true })
-      }
-      if (savedArchiveDays != null) {
-        autoArchiveDays.value = clampAutoArchiveDays(
-          resp?.data?.auto_archive_days ?? savedArchiveDays,
-        )
+      const { data } = await notificationsApi.patchPreferences(payload)
+      for (const [key, change] of batch) {
+        let saved = change.value
+        if (key === 'sidebar_activity_days') {
+          saved = clampSidebarActivityDays(data?.sidebar_activity_days ?? saved)
+          applyInboxSidebarActivityDays(saved, { reload: true })
+        } else if (key === 'auto_archive_days') {
+          saved = clampAutoArchiveDays(data?.auto_archive_days ?? saved)
+        }
+        settle(key, change, saved)
       }
     } catch {
-      if (typeof onSaveError === 'function') onSaveError()
-      await load()
+      for (const [key, change] of batch) settle(key, change, change.previous)
+      onSaveError?.()
     } finally {
       saving.value = false
+      if (!saveTimer && pending.size) void flush()
     }
   }
 
-  function applyLocalEventState(sourceModule, eventKey, channel, enabled) {
-    const section = sections.value.find((s) => s.module === sourceModule)
-    if (!section) return
-    for (const category of section.categories || []) {
-      const event = (category.events || []).find((e) => e.event_key === eventKey)
-      if (event?.channels?.[channel]) {
-        event.channels[channel].enabled = enabled
-        return
-      }
-    }
+  // Следующий пакет должен откатываться к подтверждённому значению предыдущего.
+  function settle(key, change, saved) {
+    const next = pending.get(key)
+    if (next) next.previous = saved
+    else change.target[change.field] = saved
   }
 
-  function toggleEvent(sourceModule, eventKey, channel, enabled) {
-    const section = sections.value.find((item) => item.module === sourceModule)
-    const locked = (section?.categories || []).some((category) => (
-      (category.events || []).some((event) => (
-        event.event_key === eventKey && event.channels?.[channel]?.locked
-      ))
-    ))
-    if (locked) return
-    applyLocalEventState(sourceModule, eventKey, channel, enabled)
-    pendingItems.set(`${sourceModule}|${eventKey}|${channel}`, {
-      source_module: sourceModule,
-      event_key: eventKey,
-      channel,
-      enabled,
-    })
-    scheduleSave()
+  function toggleEvent({ sourceModule, eventKey, channel, enabled }) {
+    const section = sections.value.find(item => item.module === sourceModule)
+    for (const category of section?.categories || []) {
+      const event = category.events?.find(item => item.event_key === eventKey)
+      const state = event?.channels?.[channel]
+      if (!state) continue
+      if (!channelEditable(state, globalSwitches.value[channel])) return
+      change(JSON.stringify([sourceModule, eventKey, channel]), state, 'enabled', enabled, (payload, value) => {
+        payload.items ??= []
+        payload.items.push({ source_module: sourceModule, event_key: eventKey, channel, enabled: value })
+      })
+      return
+    }
   }
 
   function toggleGlobal(channel, enabled) {
-    globalSwitches.value = { ...globalSwitches.value, [channel]: enabled }
-    pendingGlobal[channel] = enabled
-    scheduleSave()
+    change('global.' + channel, globalSwitches.value, channel, enabled, (payload, value) => {
+      payload.global ??= {}
+      payload.global[channel] = value
+    })
   }
 
-  function setSidebarActivityDays(value) {
-    const days = clampSidebarActivityDays(value)
-    if (days === sidebarActivityDays.value && pendingSidebarActivityDays == null) return
-    sidebarActivityDays.value = days
-    pendingSidebarActivityDays = days
-    scheduleSave()
+  function daysModel(key, target, normalize) {
+    return computed({
+      get: () => target.value,
+      set: days => change(key, target, 'value', normalize(days), (payload, value) => {
+        payload[key] = value
+      }),
+    })
   }
 
-  function setAutoArchiveDays(value) {
-    const days = clampAutoArchiveDays(value)
-    if (days === autoArchiveDays.value && pendingAutoArchiveDays == null) return
-    autoArchiveDays.value = days
-    pendingAutoArchiveDays = days
-    scheduleSave()
-  }
-
-  function setSaveErrorHandler(handler) {
-    onSaveError = handler
-  }
+  onScopeDispose(flush)
 
   return {
-    loading,
-    saving,
-    loadError,
-    globalSwitches,
-    sections,
-    sidebarActivityDays,
-    autoArchiveDays,
-    hasSections,
-    load,
-    toggleEvent,
-    toggleGlobal,
-    setSidebarActivityDays,
-    setAutoArchiveDays,
-    setSaveErrorHandler,
+    loading, saving, loadError, globalSwitches, sections, load, toggleEvent, toggleGlobal,
+    sidebarActivityDays: daysModel('sidebar_activity_days', sidebarDays, clampSidebarActivityDays),
+    autoArchiveDays: daysModel('auto_archive_days', archiveDays, clampAutoArchiveDays),
   }
 }

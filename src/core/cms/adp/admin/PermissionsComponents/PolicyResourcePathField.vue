@@ -39,7 +39,6 @@ const selectedPatternKeys = ref([])
 const savedPagePath = ref(props.isPattern ? '' : (props.resourcePath || ''))
 const savedPatternPath = ref(props.isPattern ? (props.resourcePath || '') : '')
 const savedPageResources = ref([])
-const savedPatternResources = ref([])
 const suppressModeWatch = ref(false)
 
 function resourceKey(policyType, path) {
@@ -163,7 +162,7 @@ const patternPresets = computed(() => {
           path: item.path,
           policy_type: policyType,
           name: typePrefix
-            ? `${policyType === 'api' ? 'API' : 'URL'} · ${item.name}`
+            ? `${policyType === 'api' ? 'API' : 'URL'} — ${item.name}`
             : item.name,
         })
       }
@@ -194,13 +193,6 @@ function emitMultipleResources() {
     ? selectedPatternResources.value
     : savedPageResources.value
   emit('update:resources', next)
-}
-
-function syncSelectedPatternsFromResources(list = []) {
-  selectedPatternKeys.value = (list || [])
-    .filter((item) => item?.is_pattern && item.path && item.policy_type)
-    .map((item) => resourceKey(item.policy_type, item.path))
-  savedPatternResources.value = selectedPatternResources.value
 }
 
 watch(
@@ -236,17 +228,10 @@ watch(resourceMode, (mode, prevMode) => {
   }
 
   if (props.multiple) {
-    if (prevMode === 'pattern') {
-      savedPatternResources.value = selectedPatternResources.value
-    } else {
-      savedPageResources.value = [...(props.resources || [])].filter((item) => !item.is_pattern)
+    if (prevMode === 'page') {
+      savedPageResources.value = props.resources.filter(item => !item.is_pattern)
     }
-    if (nextIsPattern) {
-      syncSelectedPatternsFromResources(savedPatternResources.value)
-      emit('update:resources', selectedPatternResources.value)
-    } else {
-      emit('update:resources', savedPageResources.value)
-    }
+    emitMultipleResources()
     return
   }
 
@@ -294,10 +279,9 @@ watch(
       const nextKeys = (list || [])
         .filter((item) => item?.is_pattern && item.path && item.policy_type)
         .map((item) => resourceKey(item.policy_type, item.path))
-      if (nextKeys.join('|') !== selectedPatternKeys.value.join('|')) {
+      if (nextKeys.length !== selectedPatternKeys.value.length || nextKeys.some((key, i) => key !== selectedPatternKeys.value[i])) {
         selectedPatternKeys.value = nextKeys
       }
-      savedPatternResources.value = selectedPatternResources.value
       return
     }
     savedPageResources.value = (list || [])
@@ -315,7 +299,6 @@ watch(selectedPatternKeys, () => {
   if (!props.multiple || resourceMode.value !== 'pattern') {
     return
   }
-  savedPatternResources.value = selectedPatternResources.value
   emitMultipleResources()
 })
 
@@ -362,12 +345,21 @@ watch(
   { deep: true },
 )
 
-function applyPatternPreset(presetPath) {
-  if (!presetPath) {
-    return
-  }
-  emit('update:resourcePath', presetPath)
-}
+const moduleSelection = computed({
+  get: () => props.multiple ? selectedModules.value : selectedModule.value,
+  set(value) {
+    if (props.multiple) selectedModules.value = value
+    else selectedModule.value = value
+  },
+})
+
+const patternSelection = computed({
+  get: () => props.multiple ? selectedPatternKeys.value : props.resourcePath || null,
+  set(value) {
+    if (props.multiple) selectedPatternKeys.value = value
+    else emit('update:resourcePath', value || '')
+  },
+})
 
 function onPagePathsUpdate(policyType, paths) {
   const pathList = Array.isArray(paths) ? paths : (paths ? [paths] : [])
@@ -461,54 +453,28 @@ const singlePagePaths = computed({
       <div v-show="resourceMode === 'pattern'" class="policy-resource-path__pattern">
         <div class="policy-resource-path__row">
           <SelectBox
-            v-if="multiple"
-            v-model="selectedModules"
-            :label="t('admin.policies.modulesPresets')"
+            v-model="moduleSelection"
+            :label="multiple ? t('admin.policies.modulesPresets') : t('admin.policies.modulePresets')"
             :options="moduleOptions"
             value-key="id"
             label-key="name"
-            multiple
+            :multiple="multiple"
             show-checkboxes-when-multiple
             :include-all-option="false"
             :all-label="t('admin.policies.coreModule')"
             searchable
           />
           <SelectBox
-            v-else
-            v-model="selectedModule"
-            :label="t('admin.policies.modulePresets')"
-            :options="moduleOptions"
-            value-key="id"
-            label-key="name"
-            :include-all-option="false"
-            :all-label="t('admin.policies.coreModule')"
-            searchable
-          />
-
-          <SelectBox
-            v-if="multiple"
-            v-model="selectedPatternKeys"
+            v-model="patternSelection"
             :label="t('admin.policies.quickPatterns')"
             :options="patternPresets"
             value-key="id"
             label-key="name"
-            multiple
+            :multiple="multiple"
             show-checkboxes-when-multiple
             :include-all-option="true"
-            :all-label="t('admin.policies.selectPresets')"
+            :all-label="multiple ? t('admin.policies.selectPresets') : t('admin.policies.selectPreset')"
             :class="{ 'is-invalid': invalid && resourceMode === 'pattern' }"
-          />
-          <SelectBox
-            v-else
-            :label="t('admin.policies.quickPatterns')"
-            :model-value="resourcePath || null"
-            :options="patternPresets"
-            value-key="id"
-            label-key="name"
-            :include-all-option="true"
-            :all-label="t('admin.policies.selectPreset')"
-            :class="{ 'is-invalid': invalid && resourceMode === 'pattern' }"
-            @update:model-value="applyPatternPreset"
           />
         </div>
 
@@ -574,7 +540,7 @@ const singlePagePaths = computed({
   gap: 0.75rem;
 
   @media (width < $ui-bp-md) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

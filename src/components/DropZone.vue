@@ -1,6 +1,6 @@
 <template>
-  <label class="drop-zone" :class="{ 'drop-zone--over': isDragOver, 'drop-zone--compact': compact, 'drop-zone--disabled': disabled, }" @dragenter="onDragEnter" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
-    <input :id="inputId" class="drop-zone__input" type="file" :multiple="multiple" :accept="accept || undefined" :disabled="disabled" :aria-label="resolvedAriaLabel" @change="onFileChange"/>
+  <label class="drop-zone" :class="{ 'drop-zone--over': isDragOver, 'drop-zone--compact': compact, 'drop-zone--disabled': disabled, }" :for="inputId">
+    <input :id="inputId" class="drop-zone__input" type="file" :multiple="multiple" :accept="accept || undefined" :disabled="disabled" :aria-label="resolvedAriaLabel" @dragenter="onDragEnter" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop" @change="onFileChange"/>
     <span class="drop-zone__icon" aria-hidden="true">
       <slot name="icon">
         <UploadCloud :size="compact ? 24 : 30"/>
@@ -71,7 +71,8 @@ const resolvedBrowse = computed(() => props.browse || t('components.dropZone.bro
 const resolvedAriaLabel = computed(() => props.ariaLabel || t('components.dropZone.ariaLabel'))
 
 function toFileArray(fileList) {
-  return Array.from(fileList || []).filter((file) => file instanceof File)
+  const files = Array.from(fileList || []).filter((file) => file instanceof File)
+  return props.multiple ? files : files.slice(0, 1)
 }
 
 function isFileDrag(event) {
@@ -172,14 +173,12 @@ function onFileChange(event) {
 
 .drop-zone__input {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+  z-index: 1;
 }
 
 .drop-zone__icon {

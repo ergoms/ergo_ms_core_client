@@ -8,7 +8,7 @@ import { UI_MODES_CHANGE_EVENT, resolveMotionActive } from '@/js/uiPreferences.j
 function createGatedVAutoAnimate(defaults) {
   return {
     mounted(el, binding) {
-      let resolved = {}
+      let resolved
       const local = binding.value
       if (typeof local === 'function') {
         resolved = local

@@ -37,35 +37,21 @@ export function useImportUsersWelcomeEmail() {
     }
   }
 
-  const loadWelcomeEmailDefaults = async () => {
+  async function loadWelcomeEmailDefaults({ reset = false } = {}) {
     try {
       const response = await apiClient.get(cmsEndpoints.cms.importUsersWelcomeEmailDefaults)
       const data = response.data || {}
       welcomePlaceholders.value = Array.isArray(data.placeholders) ? data.placeholders : []
-      if (!welcomeEmailSubject.value) {
-        welcomeEmailSubject.value = data.subject || ''
-      }
-      if (!welcomeEmailBody.value) {
-        welcomeEmailBody.value = data.body || ''
-      }
+      if (reset || !welcomeEmailSubject.value) welcomeEmailSubject.value = data.subject || ''
+      if (reset || !welcomeEmailBody.value) welcomeEmailBody.value = data.body || ''
+      if (reset) persistWelcomeEmailSettings()
     } catch (error) {
       logError('Ошибка загрузки шаблона приветственного письма', error)
+      if (reset) toast.error(tGlobal('admin.importUsers.defaultTemplateError'))
     }
   }
 
-  const resetWelcomeEmailTemplate = async () => {
-    try {
-      const response = await apiClient.get(cmsEndpoints.cms.importUsersWelcomeEmailDefaults)
-      const data = response.data || {}
-      welcomeEmailSubject.value = data.subject || ''
-      welcomeEmailBody.value = data.body || ''
-      welcomePlaceholders.value = Array.isArray(data.placeholders) ? data.placeholders : []
-      persistWelcomeEmailSettings()
-    } catch (error) {
-      logError('Ошибка сброса шаблона приветственного письма', error)
-      toast.error(tGlobal('admin.importUsers.defaultTemplateError'))
-    }
-  }
+  const resetWelcomeEmailTemplate = () => loadWelcomeEmailDefaults({ reset: true })
 
   return {
     loadWelcomeEmailDefaults,

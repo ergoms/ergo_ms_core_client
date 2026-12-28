@@ -149,6 +149,7 @@ defineExpose({ requestClose })
     <template v-if="isRendered">
       <div
         class="side-drawer-backdrop"
+        aria-hidden="true"
         :class="{
           'side-drawer-backdrop--visible': isPanelOpen,
           'side-drawer-backdrop--latent': !visible && !isClosing,

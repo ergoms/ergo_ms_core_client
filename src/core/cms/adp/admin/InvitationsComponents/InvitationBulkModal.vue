@@ -5,9 +5,6 @@ import { useToast } from '@/js/utils/toast.js'
 import { tGlobal } from '@/i18n/index.js'
 import {
   Download,
-  Upload,
-  FileSpreadsheet,
-  XCircle,
   Copy,
   Mail,
   AlertCircle,
@@ -25,15 +22,19 @@ import {
   bulkCreateInvitations,
   bulkSendInvitations,
 } from '@/core/cms/adp/admin/js/invitationService'
-import { copyTextToClipboard } from '@/js/utils/clipboard.js'
+import { copyInviteLink } from '@/core/cms/adp/admin/js/copyInviteLink.js'
+import DataTable from '@/components/DataTable.vue'
+import FormCard from '@/components/FormCard.vue'
+import FormField from '@/components/FormField.vue'
+import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import { extractApiError } from '@/js/utils/apiErrorMessage.js'
-import { formatFileSize } from '@/js/utils/file-helpers.js'
+import AdminImportFile from '@/core/cms/adp/admin/AdminImportFile.vue'
 import { logError } from '@/js/utils/logError.js'
 import ModalCenter from '@/components/ModalCenter.vue'
 
 const { t } = useAppI18n()
 
-defineProps({
+const props = defineProps({
   visible: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
 })
@@ -41,7 +42,7 @@ defineProps({
 const emit = defineEmits(['close', 'completed'])
 
 const toast = useToast()
-const fileInput = ref(null)
+let parseVersion = 0
 const selectedFile = ref(null)
 const isParsing = ref(false)
 const isCreating = ref(false)
@@ -54,6 +55,7 @@ const sendResults = ref(null)
 const sendEmailsOnCreate = ref(false)
 const emailsAlreadySent = ref(false)
 
+const fileDisabled = computed(() => props.disabled || isParsing.value || isCreating.value || isSending.value)
 const readyEmails = computed(() => emailPreview.value.filter((item) => item.canInvite))
 const hasPreview = computed(() => emailPreview.value.length > 0)
 const canCreate = computed(() => readyEmails.value.length > 0 && !createdInvitations.value.length)
@@ -85,6 +87,7 @@ const currentStep = computed(() => {
 })
 
 const resetState = () => {
+  parseVersion += 1
   selectedFile.value = null
   isParsing.value = false
   isCreating.value = false
@@ -96,12 +99,10 @@ const resetState = () => {
   sendResults.value = null
   sendEmailsOnCreate.value = false
   emailsAlreadySent.value = false
-  if (fileInput.value) {
-    fileInput.value.value = ''
-  }
 }
 
 const close = () => {
+  if (isCreating.value || isSending.value) return
   const hadChanges = createdInvitations.value.length > 0
   resetState()
   emit('close')
@@ -110,23 +111,9 @@ const close = () => {
   }
 }
 
-const triggerFileInput = () => {
-  if (!isParsing.value && !isCreating.value && !isSending.value) {
-    fileInput.value?.click()
-  }
-}
-
 const processFile = async (file) => {
-  if (!file) {
-    return
-  }
-
-  const fileName = file.name.toLowerCase()
-  if (!fileName.endsWith('.xlsx') && !fileName.endsWith('.xls') && !fileName.endsWith('.csv')) {
-    parseError.value = tGlobal('admin.invitations.fileTypeError')
-    return
-  }
-
+  if (!file || fileDisabled.value) return
+  const version = ++parseVersion
   selectedFile.value = file
   parseError.value = ''
   emailPreview.value = []
@@ -138,34 +125,18 @@ const processFile = async (file) => {
 
   try {
     const rawEmails = await parseInvitationEmailsFromFile(file)
+    if (version !== parseVersion) return
     emailPreview.value = buildEmailPreviewList(rawEmails)
     if (!emailPreview.value.length) {
       parseError.value = tGlobal('admin.invitations.noEmailsInFile')
     }
   } catch (error) {
+    if (version !== parseVersion) return
     parseError.value = error.message || tGlobal('admin.invitations.readFileError')
     emailPreview.value = []
   } finally {
-    isParsing.value = false
+    if (version === parseVersion) isParsing.value = false
   }
-}
-
-const handleFileSelect = (event) => {
-  processFile(event.target.files[0])
-}
-
-const handleDragOver = (event) => {
-  event.preventDefault()
-  event.dataTransfer.dropEffect = 'copy'
-}
-
-const handleDrop = (event) => {
-  event.preventDefault()
-  processFile(event.dataTransfer.files[0])
-}
-
-const removeFile = () => {
-  resetState()
 }
 
 const handleDownloadTemplate = async () => {
@@ -177,7 +148,7 @@ const handleDownloadTemplate = async () => {
 }
 
 const createInvitations = async () => {
-  if (!canCreate.value) {
+  if (fileDisabled.value || !canCreate.value) {
     return
   }
 
@@ -224,7 +195,7 @@ const createInvitations = async () => {
 }
 
 const sendEmails = async () => {
-  if (!canSendEmails.value) {
+  if (fileDisabled.value || !canSendEmails.value) {
     return
   }
 
@@ -252,25 +223,23 @@ const sendEmails = async () => {
   }
 }
 
-const copyInviteLink = async (inviteUrl) => {
-  const normalizedUrl = inviteUrl?.trim()
-  if (!normalizedUrl) {
-    toast.error(tGlobal('admin.invitations.linkUnavailable'))
-    return
-  }
-
-  try {
-    await copyTextToClipboard(normalizedUrl)
-    toast.success(tGlobal('admin.invitations.linkCopied'))
-  } catch {
-    toast.error(tGlobal('admin.invitations.linkCopyFailed'))
-  }
-}
-
+const emailColumn = computed(() => ({
+  key: 'email',
+  label: t('admin.invitations.email'),
+  cellClass: 'text-break user-select-text',
+}))
+const previewColumns = computed(() => [
+  emailColumn.value,
+  { key: 'status', label: t('admin.invitations.bulkColStatus') },
+])
+const createdColumns = computed(() => [
+  emailColumn.value,
+  { key: 'actions', label: t('admin.invitations.copyLink'), headerClass: 'text-end', cellClass: 'text-end' },
+])
 const previewStatusClass = {
-  ready: 'ibm-status--ready',
-  duplicate: 'ibm-status--duplicate',
-  invalid: 'ibm-status--invalid',
+  ready: 'text-success bg-success-subtle',
+  duplicate: 'text-warning-emphasis bg-warning-subtle',
+  invalid: 'text-danger bg-danger-subtle',
 }
 </script>
 
@@ -335,58 +304,17 @@ const previewStatusClass = {
               </button>
             </div>
 
-            <div
-              class="ibm-upload"
-              :class="{
-                'ibm-upload--filled': selectedFile,
-                'ibm-upload--disabled': isParsing || isCreating || isSending,
-              }"
-              @click="triggerFileInput"
-              @dragover="handleDragOver"
-              @drop="handleDrop"
-            >
-              <input
-                ref="fileInput"
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                class="d-none"
-                @change="handleFileSelect"
-              />
-
-              <template v-if="isParsing">
-                <Loader2 :size="32" class="ibm-upload__loader" />
-                <p class="mb-0 fw-medium">{{ t('admin.invitations.bulkReading') }}</p>
-              </template>
-
-              <template v-else-if="!selectedFile">
-                <div class="ibm-upload__icon-wrap">
-                  <Upload :size="28" />
-                </div>
-                <p class="ibm-upload__title mb-1">{{ t('admin.invitations.bulkDropTitle') }}</p>
-                <p class="ibm-upload__hint mb-0">{{ t('admin.invitations.bulkDropHint') }}</p>
-              </template>
-
-              <template v-else>
-                <div class="ibm-file-row">
-                  <div class="ibm-file-row__icon">
-                    <FileSpreadsheet :size="28" />
-                  </div>
-                  <div class="ibm-file-row__info">
-                    <p class="ibm-file-row__name mb-0">{{ selectedFile.name }}</p>
-                    <p class="ibm-file-row__meta mb-0">{{ formatFileSize(selectedFile.size) }}</p>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-action btn-action--delete"
-                    :aria-label="t('admin.invitations.bulkRemoveFile')"
-                    :disabled="isParsing || isCreating || isSending"
-                    @click.stop="removeFile"
-                  >
-                    <XCircle :size="16" />
-                  </button>
-                </div>
-              </template>
-            </div>
+            <AdminImportFile
+              :file="selectedFile"
+              :disabled="fileDisabled"
+              accept=".xlsx,.csv"
+              :title="t('admin.invitations.bulkDropTitle')"
+              :hint="t('admin.invitations.bulkDropHint')"
+              :remove-label="t('admin.invitations.bulkRemoveFile')"
+              @select="processFile"
+              @remove="resetState"
+            />
+            <p v-if="isParsing" role="status" class="mt-2 mb-0">{{ t('admin.invitations.bulkReading') }}</p>
           </section>
 
           <div v-if="parseError" class="ibm-alert ibm-alert--danger">
@@ -418,50 +346,38 @@ const previewStatusClass = {
               </div>
             </div>
 
-            <div class="ibm-table-wrap">
-              <table class="table table-sm mb-0 ibm-table">
-                <thead>
-                  <tr>
-                    <th>Email</th>
-                    <th class="ibm-table__status-col">{{ t('admin.invitations.bulkColStatus') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="item in emailPreview" :key="`${item.email}-${item.row}`">
-                    <td class="ibm-table__email">{{ item.email }}</td>
-                    <td>
-                      <span class="ibm-status" :class="previewStatusClass[item.status] || 'ibm-status--muted'">
-                        {{ item.statusLabel }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              class="ibm-table-wrap"
+              table-class="table-sm"
+              :show-number-column="false"
+              :columns="previewColumns"
+              :items="emailPreview"
+              :get-item-key="item => item.row"
+            >
+              <template #cell-status="{ item }">
+                <span class="badge text-wrap" :class="previewStatusClass[item.status] || 'text-body-secondary'">
+                  {{ item.statusLabel }}
+                </span>
+              </template>
+            </DataTable>
           </section>
 
-          <section
-            v-if="hasPreview && canCreate"
-            class="ibm-email-option"
-            :class="{ 'ibm-email-option--active': sendEmailsOnCreate }"
-          >
-            <div class="form-check m-0">
-              <input
+          <FormCard v-if="hasPreview && canCreate">
+            <FormField
+              label-for="sendEmailsOnCreate"
+              :label="t('admin.invitations.bulkSendReadyTitle')"
+              :hint="t('admin.invitations.bulkSendReadyHintAlt')"
+              align="center"
+              last
+            >
+              <ToggleSwitch
                 id="sendEmailsOnCreate"
                 v-model="sendEmailsOnCreate"
-                type="checkbox"
-                class="form-check-input ibm-email-option__input"
-                :disabled="disabled || isCreating || isSending || isParsing"
+                :aria-label="t('admin.invitations.bulkSendReadyTitle')"
+                :disabled="fileDisabled"
               />
-              <label class="form-check-label ibm-email-option__label" for="sendEmailsOnCreate">
-                <Mail :size="18" />
-                <span>
-                  <strong>{{ t('admin.invitations.bulkSendReadyTitle') }}</strong>
-                  <small>{{ t('admin.invitations.bulkSendReadyHintAlt') }}</small>
-                </span>
-              </label>
-            </div>
-          </section>
+            </FormField>
+          </FormCard>
 
           <section v-if="createdInvitations.length" class="ibm-section">
             <div class="ibm-section__head">
@@ -472,32 +388,26 @@ const previewStatusClass = {
               <span class="ibm-badge">{{ createdInvitations.length }}</span>
             </div>
 
-            <div class="ibm-table-wrap">
-              <table class="table table-sm mb-0 ibm-table">
-                <thead>
-                  <tr>
-                    <th>Email</th>
-                    <th class="ibm-table__action-col">{{ t('admin.invitations.copyLink') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="item in createdInvitations" :key="item.id">
-                    <td class="ibm-table__email">{{ item.email }}</td>
-                    <td>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
-                        :title="t('admin.invitations.copyLink')"
-                        @click.stop="copyInviteLink(item.invite_url)"
-                      >
-                        <Copy :size="14" />
-                        <span>{{ t('admin.invitations.bulkCopy') }}</span>
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              class="ibm-table-wrap"
+              table-class="table-sm"
+              :show-number-column="false"
+              :columns="createdColumns"
+              :items="createdInvitations"
+            >
+              <template #cell-actions="{ item }">
+                <button
+                  type="button"
+                  class="ui-btn ui-btn--secondary"
+                  :aria-label="[t('admin.invitations.copyLink'), item.email].join(' ')"
+                  :disabled="item.status === 'revoked'"
+                  @click.stop="copyInviteLink(item)"
+                >
+                  <Copy :size="14" aria-hidden="true" />
+                  {{ t('admin.invitations.bulkCopy') }}
+                </button>
+              </template>
+            </DataTable>
           </section>
 
           <div v-if="skippedInvitations.length" class="ibm-alert ibm-alert--warning">

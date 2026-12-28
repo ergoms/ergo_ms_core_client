@@ -7,9 +7,9 @@
             <GripVertical :size="14" class="text-muted" />
           </div>
           <div class="separator-row-inline__line"></div>
-          <span class="separator-row-inline__label" @click.stop="$emit('edit-separator', getOriginalSeparator(item))">
+          <button type="button" class="separator-row-inline__label" @click.stop="$emit('edit-separator', getOriginalSeparator(item))">
             <Minus :size="14" />{{ item.name }}
-          </span>
+          </button>
           <div class="separator-row-inline__line"></div>
           <ActionButtonsGroup overlay :active="item.is_active" :visibility-text="item.is_active ? t('admin.menu.hideSeparator') : t('admin.menu.showSeparator')" :edit-text="t('admin.menu.editItem')" :edit-aria-label="t('admin.menu.editSeparator')" :delete-text="t('admin.menu.deleteItem')" :delete-aria-label="t('admin.menu.deleteSeparator')" @toggle-visibility="$emit('toggle-visibility-separator', getOriginalSeparator(item))" @edit="$emit('edit-separator', getOriginalSeparator(item))" @delete="$emit('delete-separator', getOriginalSeparator(item))"/>
         </div>
@@ -231,6 +231,7 @@ function onChildDragEnd() {
   }
   
   &__label {
+    border: 0;
     display: flex;
     align-items: center;
     gap: 0.25rem;

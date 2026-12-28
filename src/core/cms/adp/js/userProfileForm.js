@@ -1,4 +1,4 @@
-import { profileService } from '@/core/cms/js/profileService.js'
+import { BIO_MAX_LENGTH, profileService } from '@/core/cms/js/profileService.js'
 
 export const USER_PROFILE_MAIN_FIELDS = ['email', 'last_name', 'first_name', 'middle_name']
 export const USER_PROFILE_FIO_FIELDS = ['last_name', 'first_name', 'middle_name']
@@ -10,7 +10,7 @@ export const USER_PROFILE_ALL_FIELDS = [
   ...USER_PROFILE_ADDITIONAL_FIELDS,
 ]
 
-export const BIO_MAX_LENGTH = 500
+export { BIO_MAX_LENGTH }
 
 export function normalizeEmptyString(value) {
   return value === ' ' ? '' : (value ?? '')
@@ -49,10 +49,13 @@ export function validateUserProfileData(data) {
   return profileService.validateProfileData(data)
 }
 
-export function applyProfileApiErrors(error, errorsRef) {
+export function applyProfileApiErrors(error, errorsRef, fields = null) {
   const payload = error?.response?.data ?? error?.errors
   if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-    errorsRef.value = payload
+    const messages = Object.entries(payload).filter(([field]) => !fields || fields.includes(field))
+      .map(([field, value]) => [field, Array.isArray(value) ? value.join(' ') : value])
+    if (!messages.length) return false
+    errorsRef.value = { ...errorsRef.value, ...Object.fromEntries(messages) }
     return true
   }
   return false

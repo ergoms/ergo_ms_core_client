@@ -229,7 +229,7 @@ class MediaApiClient {
 
       xhr.onload = () => {
         signal?.removeEventListener('abort', onAbort)
-        let data = null
+        let data
         try {
           data = xhr.responseText ? JSON.parse(xhr.responseText) : null
         } catch {
