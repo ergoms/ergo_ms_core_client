@@ -1,3 +1,5 @@
+import { withTabLock } from '@/js/utils/tabLock.js'
+
 /**
  * Один SSE на все вкладки сайта.
  * HTTP/1.1 даёт шесть соединений на адрес; поток /api/realtime/stream/ соединение не отпускает.
@@ -21,6 +23,7 @@ export function startSseTabSession(hooks) {
   const channel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel(CHANNEL_NAME)
     : null
+  const controller = new AbortController()
   let released = false
   let leader = false
   /** @type {(() => void)|null} */
@@ -62,6 +65,7 @@ export function startSseTabSession(hooks) {
       return
     }
     released = true
+    controller.abort()
     resolveHold?.()
     channel?.removeEventListener('message', onChannelMessage)
     channel?.close()
@@ -72,7 +76,7 @@ export function startSseTabSession(hooks) {
   }
 
   async function acquire() {
-    if (!navigator.locks?.request) {
+    if (!channel) {
       leader = true
       hooks.onBecomeLeader?.({ publish, announce })
       return
@@ -80,20 +84,22 @@ export function startSseTabSession(hooks) {
 
     hooks.onBecomeFollower?.()
     try {
-      await navigator.locks.request(LOCK_NAME, async () => {
+      await withTabLock(LOCK_NAME, async () => {
         if (released) {
           return
         }
+        const holding = hold()
         leader = true
         try {
           hooks.onBecomeLeader?.({ publish, announce })
         } catch {
           // Замок всё равно держим: иначе вторая вкладка откроет свой поток.
         }
-        await hold()
+        await holding
         leader = false
         hooks.onRelease?.()
-      })
+      }, { signal: controller.signal, onLost: () => resolveHold?.() })
+      if (!released) void acquire()
     } catch {
       if (!released && !leader) {
         leader = true

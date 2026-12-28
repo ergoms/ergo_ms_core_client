@@ -289,6 +289,7 @@ export function useSourceMonitor(options) {
     loadError,
     busyIds,
     notices,
+    snapshot,
     sources,
     range,
     refresh,

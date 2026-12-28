@@ -1,3 +1,4 @@
+import { withTabLock } from '@/js/utils/tabLock.js'
 import axios from 'axios'
 
 import { resolveApiClientBaseUrl } from '@/js/api/baseUrl.js'
@@ -344,19 +345,23 @@ export async function performTokenRefresh() {
   refreshInProgress = (async () => {
     const accessAtStart = getAccess()
     try {
-      const response = await authBareClient.post(
-        `${resolveApiClientBaseUrl()}${AUTH_REFRESH_PATH}`,
-        {},
-        {
-          headers: { 'Content-Type': 'application/json' },
-          validateStatus: (status) =>
-            status === 200
-            || EXPECTED_REFRESH_FAILURE.has(status)
-            || TRANSIENT_REFRESH_STATUSES.has(status),
-        },
-      )
+      // Сервер меняет общую cookie. Ждём окончания запроса соседней вкладки.
+      const response = await withTabLock('ergo-refresh', () => {
+        if (logoutFinalized || serverLogoutPromise || !canAttemptTokenRefresh()) return null
+        return authBareClient.post(
+          `${resolveApiClientBaseUrl()}${AUTH_REFRESH_PATH}`,
+          {},
+          {
+            headers: { 'Content-Type': 'application/json' },
+            validateStatus: (status) =>
+              status === 200
+              || EXPECTED_REFRESH_FAILURE.has(status)
+              || TRANSIENT_REFRESH_STATUSES.has(status),
+          },
+        )
+      })
 
-      if (logoutFinalized || serverLogoutPromise) {
+      if (!response || logoutFinalized || serverLogoutPromise) {
         return null
       }
 

@@ -42,7 +42,7 @@
   z-index: 3;
 }
 
-:global(html[data-bs-theme='dark']) .atlas {
+html[data-bs-theme='dark'] .atlas {
   --hub: #9c8ff2;
   --leaf: #43bfa9;
   --sim: #e5a43a;
@@ -327,6 +327,6 @@ input:focus-visible,
   }
 }
 
-:global(html[data-ergo-motion='reduce']) .atlas__panel {
+html[data-ergo-motion='reduce'] .atlas__panel {
   transition: none;
 }

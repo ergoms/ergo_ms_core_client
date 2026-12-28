@@ -1,5 +1,5 @@
-:global(html.graph-atlas-fs),
-:global(html.graph-atlas-fs body) {
+html.graph-atlas-fs,
+html.graph-atlas-fs body {
   overflow: hidden;
 }
 
@@ -76,7 +76,7 @@
   min-width: min(100%, 14rem);
   flex: 1 1 12rem;
 
-  :deep(.select-box) {
+  .select-box {
     --select-box-font-size: 0.875rem;
     width: 100%;
   }
@@ -133,7 +133,7 @@
   background: var(--ui-surface, var(--color-background, #fff));
   flex: 0 1 auto;
 
-  :deep(.toggle-switch__label) {
+  .toggle-switch__label {
     font-size: 0.875rem;
     font-weight: 500;
     color: var(--ui-text, inherit);
@@ -280,7 +280,7 @@
   background: #3b6fd9;
 }
 
-:global([data-bs-theme='dark']) {
+[data-bs-theme='dark'] {
   .ag__chip--comp { color: #e3a008; }
   .ag__chip--similar::before { background: #b6a6f5; }
   .ag__chip--includes::before { background: #6fbf8f; }
@@ -351,7 +351,7 @@
     outline-offset: 2px;
   }
 
-  :deep(svg) {
+  svg {
     display: block;
     flex: none;
     pointer-events: none;
