@@ -11,7 +11,7 @@ export const chartGroups = [
   { name: 'apex_features', test: /[\\/]apexcharts[\\/]dist[\\/]features[\\/]/ },
   { name: 'apex_types', test: /[\\/]apexcharts[\\/]dist[\\/][^\\/]+\.esm\.js$/ },
   { name: 'echarts_types', test: /[\\/]echarts[\\/]lib[\\/]chart[\\/]/ },
-].map((group, index) => ({ ...group, priority: 10 - index, includeDependenciesRecursively: false }))
+].map((group, index) => ({ ...group, priority: 10 - index }))
 
 export function clientAssets() {
   return {
