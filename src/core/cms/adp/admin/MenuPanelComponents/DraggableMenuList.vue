@@ -1,7 +1,7 @@
 <template>
   <div class="draggable-menu-list" :class="{ 'draggable-menu-list--dragging': isDragging || isChildDragging, 'draggable-menu-list--child-dragging': isChildDragging }">
     <SlickList v-model:list="combinedList" axis="y" lockAxis="y" :useDragHandle="true" @sort-start="onSortStart" @sort-end="onSortEnd" class="slick-list">
-      <SlickItem v-for="(item, index) in combinedList" :key="item._uniqueKey" :index="index" :class="item._type === 'separator' ? 'slick-item-separator' : 'slick-item'">
+      <SlickItem v-for="(item, index) in combinedList" :key="item._uniqueKey" :index="index" :disabled="dragDisabled" :class="item._type === 'separator' ? 'slick-item-separator' : 'slick-item'">
         <div v-if="item._type === 'separator'" class="separator-row-inline" :class="{ 'separator-row-inline--inactive': !item.is_active }">
           <div v-handle class="separator-row-inline__handle">
             <GripVertical :size="14" class="text-muted" />
@@ -14,13 +14,14 @@
           <ActionButtonsGroup overlay :active="item.is_active" :visibility-text="item.is_active ? t('admin.menu.hideSeparator') : t('admin.menu.showSeparator')" :edit-text="t('admin.menu.editItem')" :edit-aria-label="t('admin.menu.editSeparator')" :delete-text="t('admin.menu.deleteItem')" :delete-aria-label="t('admin.menu.deleteSeparator')" @toggle-visibility="$emit('toggle-visibility-separator', getOriginalSeparator(item))" @edit="$emit('edit-separator', getOriginalSeparator(item))" @delete="$emit('delete-separator', getOriginalSeparator(item))"/>
         </div>
         
-        <DraggableMenuRow v-else :item="item" :level="0" :index="index" :expand-all-groups="expandAllGroups" @edit="$emit('edit', $event)" @delete="$emit('delete', $event)" @add="$emit('add', $event)" @reorder-children="$emit('reorder', $event)" @toggle-visibility="$emit('toggle-visibility', $event)" @child-drag-start="onChildDragStart" @child-drag-end="onChildDragEnd"/>
+        <DraggableMenuRow v-else :item="item" :level="0" :index="index" :drag-disabled="dragDisabled" :expand-all-groups="expandAllGroups" @edit="$emit('edit', $event)" @delete="$emit('delete', $event)" @add="$emit('add', $event)" @reorder-children="$emit('reorder', $event)" @toggle-visibility="$emit('toggle-visibility', $event)" @child-drag-start="onChildDragStart" @child-drag-end="onChildDragEnd"/>
       </SlickItem>
     </SlickList>
   </div>
 </template>
 
 <script setup>
+import { combinedMenuRows, reorderRows } from './menuOrder.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { ref, watch, nextTick } from 'vue'
 import { SlickList, SlickItem, HandleDirective as vHandle } from 'vue-slicksort'
@@ -31,6 +32,7 @@ import DraggableMenuRow from './DraggableMenuRow.vue'
 const { t } = useAppI18n()
 
 const props = defineProps({
+  dragDisabled: Boolean,
   items: {
     type: Array,
     required: true
@@ -45,48 +47,17 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['edit', 'delete', 'add', 'reorder', 'reorder-separators', 'toggle-visibility', 'edit-separator', 'delete-separator', 'toggle-visibility-separator'])
+const emit = defineEmits(['edit', 'delete', 'add', 'reorder', 'toggle-visibility', 'edit-separator', 'delete-separator', 'toggle-visibility-separator'])
 
 const isDragging = ref(false)
 const isChildDragging = ref(false)
 const combinedList = ref([])
 
-function buildCombinedList(items, separators) {
-  const result = []
-  
-  const menuItems = items.map(item => ({
-    ...item,
-    _type: 'menu_item',
-    _uniqueKey: 'menu_' + item.id,
-    _sortOrder: item.order
-  }))
-  
-  const sepItems = separators
-    .map(sep => ({
-      ...sep,
-      _type: 'separator',
-      _uniqueKey: 'sep_' + sep.id,
-      _sortOrder: sep.before_order
-    }))
-  
-  result.push(...menuItems, ...sepItems)
-  result.sort((a, b) => {
-    if (a._sortOrder !== b._sortOrder) {
-      return a._sortOrder - b._sortOrder
-    }
-    if (a._type === 'separator' && b._type !== 'separator') return -1
-    if (a._type !== 'separator' && b._type === 'separator') return 1
-    return 0
-  })
-  
-  return result
-}
-
 watch(
   [() => props.items, () => props.separators],
   ([newItems, newSeparators]) => {
     if (!isDragging.value) {
-      combinedList.value = buildCombinedList(newItems, newSeparators)
+      combinedList.value = combinedMenuRows(newItems, newSeparators)
     }
   },
   { immediate: true, deep: true }
@@ -102,42 +73,7 @@ function onSortStart() {
 
 function onSortEnd() {
   nextTick(() => {
-    const reorderedMenuItems = []
-    const reorderedSeparators = []
-    
-    combinedList.value.forEach((item, index) => {
-      const newOrder = index * 10
-      
-      if (item._type === 'menu_item') {
-        reorderedMenuItems.push({
-          id: item.id,
-          order: newOrder
-        })
-      } else if (item._type === 'separator') {
-        // Якорь — следующий пункт меню в списке (или null, если разделитель в конце)
-        let beforeCatalogKey = null
-        for (let i = index + 1; i < combinedList.value.length; i++) {
-          const next = combinedList.value[i]
-          if (next._type === 'menu_item' && next.catalog_key) {
-            beforeCatalogKey = next.catalog_key
-            break
-          }
-        }
-        reorderedSeparators.push({
-          id: item.id,
-          before_order: newOrder,
-          before_catalog_key: beforeCatalogKey
-        })
-      }
-    })
-    
-    if (reorderedMenuItems.length > 0) {
-      emit('reorder', reorderedMenuItems)
-    }
-    if (reorderedSeparators.length > 0) {
-      emit('reorder-separators', reorderedSeparators)
-    }
-    
+    emit('reorder', reorderRows(combinedList.value))
     isDragging.value = false
   })
 }

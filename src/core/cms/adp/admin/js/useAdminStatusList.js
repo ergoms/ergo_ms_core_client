@@ -4,6 +4,8 @@ import { useServerPage } from '@/composables/useServerSearchList.js'
 import { checkAccessToAdminPanel } from '@/core/cms/adp/admin/js/adminAccessApi.js'
 import { accessDeniedState } from '@/js/accessDeniedState'
 import { handleApiError, useToast } from '@/js/utils/toast.js'
+import { confirmAction } from '@/js/utils/confirm.js'
+import { extractApiError } from '@/js/utils/apiErrorMessage.js'
 import { tGlobal } from '@/i18n/index.js'
 
 export function useAdminStatusList({ status, fetchItems, itemsKey, onSummary, onGranted, loadError }) {
@@ -35,6 +37,24 @@ export function useAdminStatusList({ status, fetchItems, itemsKey, onSummary, on
     onError: error => handleApiError(error, tGlobal(loadError)),
   })
 
+  const pendingId = ref(null)
+
+  async function runItemAction(item, { confirm, request, success, failure, refresh = true }) {
+    if (pendingId.value != null) return
+    pendingId.value = item.id
+    try {
+      if (confirm && !(await confirmAction(confirm))) return
+      await request(item.id)
+      toast.success(success)
+      if (refresh) await load()
+    } catch (error) {
+      logError(failure, error)
+      toast.error(extractApiError(error, failure))
+    } finally {
+      pendingId.value = null
+    }
+  }
+
   onMounted(async () => {
     try {
       const access = await checkAccessToAdminPanel()
@@ -63,6 +83,6 @@ export function useAdminStatusList({ status, fetchItems, itemsKey, onSummary, on
   })
 
   return {
-    ...list, hasAdminAccess, isCheckingAccess, rows, totalItems: total, rowsPerPage, isLoading, load, statusFilter,
+    ...list, pendingId, runItemAction, hasAdminAccess, isCheckingAccess, rows, totalItems: total, rowsPerPage, isLoading, load, statusFilter,
   }
 }

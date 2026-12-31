@@ -67,6 +67,8 @@ const updateValue = (event) => {
           :id="id"
           class="form-control pe-5"
           :class="{ 'is-invalid': error }"
+          :aria-invalid="Boolean(error)"
+          :aria-describedby="error ? id + '-error' : undefined"
           :value="modelValue"
           @input="updateValue"
           placeholder=" "
@@ -91,7 +93,7 @@ const updateValue = (event) => {
       </button>
     </div>
 
-    <div v-if="error" class="invalid-feedback d-block">
+    <div v-if="error" :id="id + '-error'" class="invalid-feedback d-block" role="alert">
       {{ error }}
     </div>
   </div>

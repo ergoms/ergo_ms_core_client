@@ -1,34 +1,30 @@
 <script setup>
-import { reactive, ref, computed, onMounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import PasswordInput from '@/core/cms/adp/components/PasswordInput.vue'
+import { reactive, ref, computed } from 'vue'
+import { useRoute } from 'vue-router'
+import AuthField from '@/core/cms/adp/components/AuthField.vue'
+import AuthSubmitButton from '@/core/cms/adp/components/AuthSubmitButton.vue'
+import AuthLoginLink from '@/core/cms/adp/components/AuthLoginLink.vue'
+import NewPasswordFields from '@/core/cms/adp/components/NewPasswordFields.vue'
 import AuthPageShell from '@/core/cms/adp/components/AuthPageShell.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { validateFieldValue, validateFieldsOnEquality } from '@/js/validation'
 import { validatePasswordValue } from '@/js/passwordPolicy.js'
-import { resetPassword, fetchPasswordResetSettings } from '@/core/cms/adp/js/auth-index'
-import { logError, sanitizeError } from '@/js/utils/logError.js'
-import { prefetchRouteByName } from '@/js/utils/prefetchRoute.js'
+import { resetPassword } from '@/core/cms/adp/js/auth-index'
+import { sanitizeError } from '@/js/utils/logError.js'
+import { usePasswordResetSettings } from '@/core/cms/adp/js/usePasswordResetSettings.js'
+import { useAuthRedirect } from '@/core/cms/adp/js/useAuthRedirect.js'
 
-const router = useRouter()
 const route = useRoute()
 const { t } = useAppI18n()
 
-function prefetchLogin() {
-  prefetchRouteByName(router, 'Login')
-}
+const redirect = useAuthRedirect()
+
 const isLoading = ref(false)
 const isSuccess = ref(false)
-const isBootstrapping = ref(true)
-const passwordResetSettings = ref({
-  password_reset_enabled: false,
-  email_delivery_ready: false,
-  password_reset_available: false,
-})
-
+const { ready, passwordResetDisabled } = usePasswordResetSettings()
 const form = reactive({
-  email: '',
-  code: '',
+  email: typeof route.query.email === 'string' ? route.query.email : '',
+  code: typeof route.query.code === 'string' ? route.query.code : '',
   password: '',
   passwordConfirm: '',
 })
@@ -40,23 +36,14 @@ const errors = reactive({
   general: null,
 })
 
-const passwordResetDisabled = computed(
-  () => passwordResetSettings.value.password_reset_available !== true,
-)
+const pageTitle = computed(() => {
+  if (isSuccess.value) return t('auth.reset.titleSuccess')
+  return passwordResetDisabled.value ? t('auth.reset.titleDisabled') : t('auth.reset.title')
+})
 
-onMounted(async () => {
-  try {
-    passwordResetSettings.value = await fetchPasswordResetSettings()
-  } finally {
-    isBootstrapping.value = false
-  }
-
-  if (route.query.email) {
-    form.email = route.query.email
-  }
-  if (route.query.code) {
-    form.code = route.query.code
-  }
+const pageDescription = computed(() => {
+  if (isSuccess.value) return t('auth.reset.descriptionSuccess')
+  return passwordResetDisabled.value ? t('auth.reset.descriptionDisabled') : t('auth.reset.description')
 })
 
 const validateForm = () => {
@@ -89,6 +76,7 @@ const validateForm = () => {
 }
 
 const submitForm = async () => {
+  if (isLoading.value || isSuccess.value) return
   if (passwordResetDisabled.value || !validateForm()) {
     return
   }
@@ -106,9 +94,7 @@ const submitForm = async () => {
 
     if (result && result.success) {
       isSuccess.value = true
-      setTimeout(() => {
-        router.push({ name: 'Login' })
-      }, 2000)
+      redirect({ name: 'Login' })
     } else {
       if (result && result.errors) {
         if (result.errors.error) {
@@ -193,148 +179,56 @@ const submitForm = async () => {
 </script>
 
 <template>
-  <AuthPageShell>
-    <div v-if="isBootstrapping" class="text-center py-4">
-      <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">{{ t('common.loading') }}</span>
+  <AuthPageShell
+    :loading="!ready"
+    :title="pageTitle"
+    :description="pageDescription"
+    :reset-disabled="passwordResetDisabled"
+    :success-message="isSuccess ? t('auth.reset.successAlert') : ''"
+    :redirect-message="t('auth.reset.redirecting')"
+  >
+    <form @submit.prevent="submitForm" novalidate>
+      <div v-if="errors.general" class="alert alert-danger" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>{{ errors.general }}
       </div>
-    </div>
-
-    <template v-else>
-      <div class="auth-page__header">
-        <h1 class="auth-page__title">
-          {{
-            isSuccess
-              ? t('auth.reset.titleSuccess')
-              : passwordResetDisabled
-                ? t('auth.reset.titleDisabled')
-                : t('auth.reset.title')
-          }}
-        </h1>
-        <p class="auth-page__description">
-          {{
-            isSuccess
-              ? t('auth.reset.descriptionSuccess')
-              : passwordResetDisabled
-                ? t('auth.reset.descriptionDisabled')
-                : t('auth.reset.description')
-          }}
-        </p>
+      <AuthField
+        id="email"
+        v-model="form.email"
+        type="email"
+        icon="bi-envelope"
+        placeholder="email@example.com"
+        :label="t('auth.login.email')"
+        readonly
+      />
+      <AuthField
+        id="code"
+        v-model="form.code"
+        type="text"
+        icon="bi-shield-check"
+        autocomplete="one-time-code"
+        maxlength="6"
+        :label="t('auth.password.confirmationCode')"
+        :error="errors.code"
+        :disabled="isLoading"
+      />
+      <NewPasswordFields
+        v-model:password="form.password"
+        v-model:confirmation="form.passwordConfirm"
+        :password-label="t('auth.password.new')"
+        :confirmation-label="t('auth.password.confirmPlaceholder')"
+        :errors="errors"
+        :disabled="isLoading"
+      />
+      <AuthSubmitButton
+        class="py-3"
+        icon="bi-shield-check"
+        :loading="isLoading"
+        :loading-label="t('auth.reset.submitting')"
+        :label="t('auth.reset.submit')"
+      />
+      <div class="text-center">
+        <AuthLoginLink class="auth-page__back-link text-decoration-none text-primary" />
       </div>
-
-      <div v-if="passwordResetDisabled" class="text-center">
-        <div class="alert alert-warning" role="alert">
-          <i class="bi bi-info-circle-fill me-2"></i>
-          {{ t('auth.forgot.contactAdmin') }}
-        </div>
-        <RouterLink
-          :to="{ name: 'Login' }"
-          class="btn btn-outline-primary"
-          @mouseenter="prefetchLogin"
-          @focusin="prefetchLogin"
-        >
-          <i class="bi bi-arrow-left me-2"></i>
-          {{ t('auth.forgot.backToLogin') }}
-        </RouterLink>
-      </div>
-
-      <div v-else-if="isSuccess" class="text-center">
-        <div class="alert alert-success" role="alert">
-          <i class="bi bi-check-circle-fill me-2"></i>
-          {{ t('auth.reset.successAlert') }}
-        </div>
-
-        <div class="spinner-border text-primary" role="status">
-          <span class="visually-hidden">{{ t('common.loading') }}</span>
-        </div>
-        <p class="text-muted mt-2">{{ t('auth.reset.redirecting') }}</p>
-      </div>
-
-      <form v-else @submit.prevent="submitForm" novalidate>
-        <div v-if="errors.general" class="alert alert-danger" role="alert">
-          <i class="bi bi-exclamation-triangle-fill me-2"></i>
-          {{ errors.general }}
-        </div>
-
-        <div class="form-floating mb-3">
-          <input
-            type="email"
-            id="email"
-            class="form-control"
-            v-model="form.email"
-            placeholder="email@example.com"
-            readonly
-          />
-          <label for="email">
-            <i class="bi bi-envelope me-2"></i>{{ t('auth.login.email') }}
-          </label>
-        </div>
-
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="text"
-            id="code"
-            class="form-control"
-            :class="{ 'is-invalid': errors.code }"
-            v-model="form.code"
-            :placeholder="t('auth.password.confirmationCode')"
-            :disabled="isLoading"
-            maxlength="6"
-          />
-          <label for="code">
-            <i class="bi bi-shield-check me-2"></i>{{ t('auth.password.confirmationCode') }}
-          </label>
-          <div v-if="errors.code" class="invalid-feedback">
-            {{ errors.code }}
-          </div>
-        </div>
-
-        <PasswordInput
-          id="password"
-          v-model="form.password"
-          :error="errors.password"
-          :label="t('auth.password.new')"
-          :placeholder="t('auth.password.new')"
-          autocomplete="new-password"
-          :disabled="isLoading"
-          class="mb-3"
-        />
-
-        <PasswordInput
-          id="passwordConfirm"
-          v-model="form.passwordConfirm"
-          :error="errors.passwordConfirm"
-          :label="t('auth.password.confirmPlaceholder')"
-          :placeholder="t('auth.password.confirmPlaceholder')"
-          autocomplete="new-password"
-          icon="bi-lock-fill"
-          :disabled="isLoading"
-          class="mb-4"
-        />
-
-        <button type="submit" class="btn btn-primary w-100 py-3 mb-3" :disabled="isLoading">
-          <span
-            v-if="isLoading"
-            class="spinner-border spinner-border-sm me-2"
-            role="status"
-            aria-hidden="true"
-          ></span>
-          <i v-else class="bi bi-shield-check me-2"></i>
-          {{ isLoading ? t('auth.reset.submitting') : t('auth.reset.submit') }}
-        </button>
-
-        <div class="text-center">
-          <RouterLink
-            :to="{ name: 'Login' }"
-            class="auth-page__back-link text-decoration-none text-primary"
-            @mouseenter="prefetchLogin"
-            @focusin="prefetchLogin"
-          >
-            <i class="bi bi-arrow-left me-2" aria-hidden="true"></i>
-            {{ t('auth.forgot.backToLogin') }}
-          </RouterLink>
-        </div>
-      </form>
-    </template>
+    </form>
   </AuthPageShell>
 </template>

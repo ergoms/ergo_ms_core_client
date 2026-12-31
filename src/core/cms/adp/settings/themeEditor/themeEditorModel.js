@@ -129,40 +129,21 @@ export function createEmptyModulePairDraft({
 } = {}) {
   const pairKey = `pair_${Date.now()}`
   const displayName = activeModuleManifest?.displayName || selectedScope
+  const name = tGlobal('settings.themes.newPairName', { name: displayName })
+  const buildVariant = baseTheme => ({
+    ...createEmptyDraft({ DRAFT_THEME_ID, baseTheme, isModuleScope: true, selectedScope, activeModuleManifest }),
+    id: null,
+    module_pair: pairKey,
+    name,
+    is_draft_variant: true,
+  })
   return {
     module_key: selectedScope,
     module_pair: pairKey,
-    name: tGlobal('settings.themes.newPairName', { name: displayName }),
+    name,
     description: '',
     is_active: false,
     is_system: false,
-    variants: {
-      light: {
-        ...createEmptyDraft({
-          DRAFT_THEME_ID,
-          baseTheme: 'light',
-          isModuleScope: true,
-          selectedScope,
-          activeModuleManifest,
-        }),
-        id: null,
-        module_pair: pairKey,
-        name: tGlobal('settings.themes.newPairName', { name: displayName }),
-        is_draft_variant: true,
-      },
-      dark: {
-        ...createEmptyDraft({
-          DRAFT_THEME_ID,
-          baseTheme: 'dark',
-          isModuleScope: true,
-          selectedScope,
-          activeModuleManifest,
-        }),
-        id: null,
-        module_pair: pairKey,
-        name: tGlobal('settings.themes.newPairName', { name: displayName }),
-        is_draft_variant: true,
-      },
-    },
+    variants: { light: buildVariant('light'), dark: buildVariant('dark') },
   }
 }

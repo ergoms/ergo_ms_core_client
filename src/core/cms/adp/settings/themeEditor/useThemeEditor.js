@@ -1,7 +1,8 @@
 import { ref, reactive, computed, markRaw, inject } from 'vue'
 import { useToast } from '@/js/utils/toast.js'
 import { confirmAction } from '@/js/utils/confirm.js'
-import { logError } from '@/js/utils/logError.js'
+import { COLOR_VAR_MAP } from '@/js/theme-css-builder.js'
+import { previewColor } from './colorFormat.js'
 import { apiClient } from '@/js/api/manager'
 import { mediaApiClient } from '@/js/api/media-api-client.js'
 import { endpoints } from '@/js/api/endpoints.js'
@@ -23,7 +24,6 @@ import {
   pickEditableFields,
   snapshotTheme,
 } from './themeEditorModel.js'
-import { normalizeThemeAuthorForSave } from './resolveSystemThemeLabel.js'
 import { createThemeEditorCatalog } from './useThemeEditorCatalog.js'
 
 export const THEME_EDITOR_KEY = 'ergoThemeEditor'
@@ -144,6 +144,10 @@ export function createThemeEditor() {
     const opt = scopeOptions.value.find((o) => o.id === selectedScope.value)
     return opt?.name || (isModuleScope.value ? selectedScope.value : tGlobal('settings.themes.site'))
   })
+
+  const previewVariables = computed(() => Object.fromEntries(
+    Object.entries(COLOR_VAR_MAP).map(([key, variable]) => [variable, previewColor(currentTheme.colors?.[key])]),
+  ))
 
   const previewMeta = computed(() => ({
     scopeId: selectedScope.value,
@@ -310,38 +314,11 @@ export function createThemeEditor() {
     selectTheme,
   } = catalog
 
-  async function syncPairMetadataToSibling() {
-    if (!isModuleScope.value || !selectedPairKey.value) {
-      return
-    }
-    const pair = themes.value.find((p) => p.module_pair === selectedPairKey.value)
-    if (!pair?.variants) {
-      return
-    }
-    const otherVariant = editingVariant.value === 'light' ? 'dark' : 'light'
-    const sibling = pair.variants[otherVariant]
-    if (!sibling?.id) {
-      return
-    }
-    await apiClient.put(endpoints.themes.update(sibling.id), {
-      name: currentTheme.name,
-      description: currentTheme.description,
-      author: normalizeThemeAuthorForSave(currentTheme.author),
-      base_theme: otherVariant,
-      module_key: currentTheme.module_key || selectedScope.value,
-      module_pair: currentTheme.module_pair || selectedPairKey.value,
-      colors: sibling.colors || {},
-      bootstrap_colors: sibling.bootstrap_colors || {},
-      module_tokens: sibling.module_tokens || {},
-    })
-  }
-
   const resetSystemTheme = (theme) => resetSystemThemeRecord(theme, {
     apiClient,
     endpoints,
     confirmAction,
     toast,
-    logError,
     selectedScope,
     editingVariant,
     themes,
@@ -352,54 +329,12 @@ export function createThemeEditor() {
     applyActivatedTheme,
   })
 
-  async function persistVariantRecord(variantKey, variantData) {
-    const payload = {
-      name: variantData.name || currentTheme.name,
-      description: variantData.description ?? currentTheme.description,
-      author: normalizeThemeAuthorForSave(variantData.author ?? currentTheme.author),
-      base_theme: variantKey,
-      module_key: variantData.module_key || selectedScope.value,
-      module_pair: variantData.module_pair || selectedPairKey.value,
-      colors: variantData.colors || {},
-      bootstrap_colors: variantData.bootstrap_colors || {},
-      module_tokens: variantData.module_tokens || {},
-    }
-
-    if (variantData.id) {
-      return apiClient.put(endpoints.themes.update(variantData.id), payload)
-    }
-    return apiClient.post(endpoints.themes.create, payload)
-  }
-
-  // Создание новой темы
-  const {
-    createNewTheme,
-    discardModulePairDraft,
-    discardDraft,
-    changeBaseTheme,
-    updateColor,
-    updateBootstrapColor,
-    updateModuleToken,
-    moduleTokenEntries,
-    getDefaultValue,
-    resetToDefaults,
-    saveTheme,
-    saveModulePair,
-    activateTheme,
-    toggleThemeAvailable,
-    duplicateTheme,
-    deleteTheme,
-    exportTheme,
-    importTheme,
-    handleFileImport,
-  } = createThemeEditorActions({
+  const actions = createThemeEditorActions({
     DRAFT_THEME_ID,
     apiClient,
     applyActivatedTheme,
     applyEditorPreview,
-    applyThemeToCurrent,
     canEditCurrentTheme,
-    captureBaseline,
     changeEditingVariant,
     confirmAction,
     createEmptyDraft,
@@ -412,15 +347,10 @@ export function createThemeEditor() {
     goToThemeList,
     isDraftSelected,
     isModuleScope,
-    isNewTheme,
     loadThemes,
-    loading,
-    logError,
     mediaApiClient,
     modulePairHasUnsavedVariant,
     persistCurrentVariantToPair,
-    persistVariantRecord,
-    resettingThemeId,
     saving,
     selectModulePair,
     selectTheme,
@@ -429,7 +359,6 @@ export function createThemeEditor() {
     selectedThemeId,
     snapshotTheme,
     syncCurrentToDraft,
-    syncPairMetadataToSibling,
     themes,
     toast,
   })
@@ -441,13 +370,11 @@ export function createThemeEditor() {
   }
 
   return {
+    ...actions,
     BASE_THEME_OPTIONS,
     VARIANT_OPTIONS,
-    activateTheme,
-    toggleThemeAvailable,
     applyEditorPreview,
     bootstrapCategories,
-    changeBaseTheme,
     changeEditingVariant,
     canEditCurrentTheme,
     changeScope,
@@ -460,32 +387,20 @@ export function createThemeEditor() {
     isModuleScope,
     isDirty,
     colorDescriptions,
-    createNewTheme,
     currentTheme,
-    deleteTheme,
-    discardDraft,
-    discardModulePairDraft,
     displayThemes,
-    duplicateTheme,
-    exportTheme,
     fileInput,
-    getDefaultValue,
-    handleFileImport,
-    importTheme,
     init,
     isNewTheme,
     loading,
-    moduleTokenEntries,
     isEditingModulePair,
     modulePairHasUnsavedVariant,
     openEditorForm,
     previewMeta,
+    previewVariables,
     previewModuleKey,
     resetSystemTheme,
-    resetToDefaults,
     resettingThemeId,
-    saveTheme,
-    saveModulePair,
     saving,
     selectTheme,
     selectedThemeId,
@@ -493,9 +408,6 @@ export function createThemeEditor() {
     editingVariant,
     showBootstrapColors,
     textContrast,
-    updateBootstrapColor,
-    updateColor,
-    updateModuleToken,
   }
 }
 

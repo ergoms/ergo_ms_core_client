@@ -1,20 +1,22 @@
 <script setup>
 import { reactive, ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import AuthField from '@/core/cms/adp/components/AuthField.vue'
+import AuthSubmitButton from '@/core/cms/adp/components/AuthSubmitButton.vue'
+import AuthLoginLink from '@/core/cms/adp/components/AuthLoginLink.vue'
+import NewPasswordFields from '@/core/cms/adp/components/NewPasswordFields.vue'
 import AuthPageShell from '@/core/cms/adp/components/AuthPageShell.vue'
 import { registration, fetchRegistrationSettings, validateInvitationToken } from '@/core/cms/adp/js/auth-index'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { validateRegistrationForm } from '@/js/validation'
-import { prefetchRouteByName } from '@/js/utils/prefetchRoute.js'
-import { logError } from '@/js/utils/logError'
+import { useAuthRedirect } from '@/core/cms/adp/js/useAuthRedirect.js'
 
 const router = useRouter()
 const route = useRoute()
 const { t } = useAppI18n()
 
-function prefetchLogin() {
-  prefetchRouteByName(router, 'Login')
-}
+const redirect = useAuthRedirect()
+
 const isLoading = ref(false)
 const isSuccess = ref(false)
 const isBootstrapping = ref(true)
@@ -55,6 +57,13 @@ const invitationRequired = computed(() => registrationSettings.value.invitation_
 const invitationValid = computed(() => invitationStatus.value?.valid === true)
 const emailLocked = computed(() => invitationRequired.value && invitationValid.value)
 
+const identityFields = computed(() => [
+  { id: 'firstName', label: t('auth.register.firstName'), autocomplete: 'given-name', icon: 'bi-person' },
+  { id: 'middleName', label: t('auth.register.middleName'), autocomplete: 'additional-name', icon: 'bi-person' },
+  { id: 'lastName', label: t('auth.register.lastName'), autocomplete: 'family-name', icon: 'bi-person' },
+  { id: 'login', label: t('auth.login.loginField'), autocomplete: 'username', icon: 'bi-at' },
+])
+
 const pageTitle = computed(() => {
   if (isSuccess.value) return t('auth.register.titleDone')
   if (registrationClosed.value) return t('auth.register.titleClosed')
@@ -76,12 +85,6 @@ const pageDescription = computed(() => {
     return t('auth.register.descriptionInviteFor', { email: invitationStatus.value.email })
   }
   return t('auth.register.subtitle')
-})
-
-const canShowForm = computed(() => {
-  return !isSuccess.value
-    && !registrationClosed.value
-    && (!invitationRequired.value || invitationValid.value)
 })
 
 function inviteFromLocation() {
@@ -157,7 +160,7 @@ async function applyInvitationToken(token) {
 }
 
 async function submitInviteCode() {
-  await applyInvitationToken(inviteCodeInput.value)
+  if (!isValidatingInvite.value) await applyInvitationToken(inviteCodeInput.value)
 }
 
 const validateForm = () => {
@@ -194,7 +197,7 @@ const validateForm = () => {
 }
 
 const submitForm = async () => {
-  if (!validateForm()) {
+  if (isLoading.value || !validateForm()) {
     return
   }
 
@@ -213,11 +216,8 @@ const submitForm = async () => {
     )
 
     if (registrationResult.success) {
-      showSuccessMessage()
-
-      setTimeout(() => {
-        router.push({ name: 'Login' })
-      }, 1000)
+      isSuccess.value = true
+      redirect({ name: 'Login' }, 1000)
     } else {
       handleServerErrors(registrationResult.errors)
     }
@@ -312,241 +312,90 @@ const handleServerErrors = (serverErrors) => {
     errors.general = t('auth.register.checkData')
   }
 }
-
-const showSuccessMessage = () => {
-  isSuccess.value = true
-}
 </script>
 
 <template>
-  <AuthPageShell wide>
-    <div v-if="isBootstrapping" class="text-center py-4">
-      <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">{{ t('common.loading') }}</span>
-      </div>
+  <AuthPageShell
+    wide
+    :loading="isBootstrapping"
+    :title="pageTitle"
+    :description="pageDescription"
+    :success-message="isSuccess ? t('auth.register.successAlert') : ''"
+    :redirect-message="t('auth.register.redirecting')"
+  >
+    <div v-if="registrationClosed" class="text-center">
+      <AuthLoginLink class="btn btn-primary">{{ t('auth.register.goToLogin') }}</AuthLoginLink>
     </div>
-
-    <template v-else>
-      <div class="auth-page__header">
-        <h1 class="auth-page__title">{{ pageTitle }}</h1>
-        <p class="auth-page__description">{{ pageDescription }}</p>
-      </div>
-
-      <div v-if="registrationClosed" class="text-center">
-        <RouterLink :to="{ name: 'Login' }" class="btn btn-primary" @mouseenter="prefetchLogin" @focusin="prefetchLogin">
-          {{ t('auth.register.goToLogin') }}
-        </RouterLink>
-      </div>
-
-      <div v-else-if="invitationRequired && !invitationValid" class="text-center">
-        <p class="text-muted mb-3">{{ t('auth.register.inviteCodeHint') }}</p>
-        <form class="auth-invite-code" @submit.prevent="submitInviteCode">
-          <div class="form-floating mb-3 text-start">
-            <input
-              id="inviteCode"
-              v-model.trim="inviteCodeInput"
-              type="text"
-              class="form-control"
-              :class="{ 'is-invalid': inviteCodeError }"
-              :placeholder="t('auth.register.inviteCode')"
-              :disabled="isValidatingInvite"
-              autocomplete="off"
-              spellcheck="false"
-            >
-            <label for="inviteCode">{{ t('auth.register.inviteCode') }}</label>
-            <div v-if="inviteCodeError" class="invalid-feedback">{{ inviteCodeError }}</div>
-          </div>
-          <button type="submit" class="btn btn-primary w-100 mb-3" :disabled="isValidatingInvite">
-            <span
-              v-if="isValidatingInvite"
-              class="spinner-border spinner-border-sm me-2"
-              role="status"
-              aria-hidden="true"
-            />
-            {{ isValidatingInvite ? t('common.loading') : t('auth.register.inviteCodeApply') }}
-          </button>
-        </form>
-        <p class="small text-muted mb-3">{{ t('auth.register.inviteContactAdmin') }}</p>
-        <RouterLink :to="{ name: 'Login' }" class="btn btn-outline-primary" @mouseenter="prefetchLogin" @focusin="prefetchLogin">
-          {{ t('auth.register.login') }}
-        </RouterLink>
-      </div>
-
-      <div v-else-if="isSuccess" class="text-center">
-        <div class="alert alert-success" role="alert">
-          <i class="bi bi-check-circle-fill me-2"></i>
-          {{ t('auth.register.successAlert') }}
-        </div>
-
-        <div class="spinner-border text-primary" role="status">
-          <span class="visually-hidden">{{ t('common.loading') }}</span>
-        </div>
-        <p class="text-muted mt-2">{{ t('auth.register.redirecting') }}</p>
-      </div>
-
-      <div v-if="errors.general && canShowForm" class="alert alert-danger" role="alert">
-        <i class="bi bi-exclamation-triangle-fill me-2"></i>
-        {{ errors.general }}
-      </div>
-
-      <form v-if="canShowForm" @submit.prevent="submitForm" novalidate>
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="text"
-            id="firstName"
-            class="form-control"
-            :class="{ 'is-invalid': errors.firstName }"
-            v-model="form.firstName"
-            :placeholder="t('auth.register.firstName')"
-            :disabled="isLoading"
-            autocomplete="given-name"
-          />
-          <label for="firstName">
-            <i class="bi bi-person me-2"></i>{{ t('auth.register.firstName') }}
-          </label>
-          <div v-if="errors.firstName" class="invalid-feedback">
-            {{ errors.firstName }}
-          </div>
-        </div>
-
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="text"
-            id="middleName"
-            class="form-control"
-            :class="{ 'is-invalid': errors.middleName }"
-            v-model="form.middleName"
-            :placeholder="t('auth.register.middleName')"
-            :disabled="isLoading"
-            autocomplete="additional-name"
-          />
-          <label for="middleName">
-            <i class="bi bi-person me-2"></i>{{ t('auth.register.middleName') }}
-          </label>
-          <div v-if="errors.middleName" class="invalid-feedback">
-            {{ errors.middleName }}
-          </div>
-        </div>
-
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="text"
-            id="lastName"
-            class="form-control"
-            :class="{ 'is-invalid': errors.lastName }"
-            v-model="form.lastName"
-            :placeholder="t('auth.register.lastName')"
-            :disabled="isLoading"
-            autocomplete="family-name"
-          />
-          <label for="lastName">
-            <i class="bi bi-person me-2"></i>{{ t('auth.register.lastName') }}
-          </label>
-          <div v-if="errors.lastName" class="invalid-feedback">
-            {{ errors.lastName }}
-          </div>
-        </div>
-
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="text"
-            id="login"
-            class="form-control"
-            :class="{ 'is-invalid': errors.login }"
-            v-model="form.login"
-            :placeholder="t('auth.login.loginField')"
-            :disabled="isLoading"
-            autocomplete="username"
-          />
-          <label for="login">
-            <i class="bi bi-at me-2"></i>{{ t('auth.login.loginField') }}
-          </label>
-          <div v-if="errors.login" class="invalid-feedback">
-            {{ errors.login }}
-          </div>
-        </div>
-
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="email"
-            id="email"
-            class="form-control"
-            :class="{ 'is-invalid': errors.email }"
-            v-model="form.email"
-            placeholder="email@example.com"
-            :disabled="isLoading || emailLocked"
-            :readonly="emailLocked"
-            autocomplete="email"
-          />
-          <label for="email">
-            <i class="bi bi-envelope me-2"></i>{{ t('auth.login.email') }}
-          </label>
-          <div v-if="errors.email" class="invalid-feedback">
-            {{ errors.email }}
-          </div>
-        </div>
-
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="password"
-            id="password"
-            class="form-control"
-            :class="{ 'is-invalid': errors.password }"
-            v-model="form.password"
-            :placeholder="t('auth.login.password')"
-            :disabled="isLoading"
-            autocomplete="new-password"
-          />
-          <label for="password">
-            <i class="bi bi-lock me-2"></i>{{ t('auth.login.password') }}
-          </label>
-          <div v-if="errors.password" class="invalid-feedback">
-            {{ errors.password }}
-          </div>
-        </div>
-
-        <div class="form-floating mb-3" v-auto-animate>
-          <input
-            type="password"
-            id="passwordConfirm"
-            class="form-control"
-            :class="{ 'is-invalid': errors.passwordConfirm }"
-            v-model="form.passwordConfirm"
-            :placeholder="t('auth.register.confirmPassword')"
-            :disabled="isLoading"
-            autocomplete="new-password"
-          />
-          <label for="passwordConfirm">
-            <i class="bi bi-lock-fill me-2"></i>{{ t('auth.register.confirmPassword') }}
-          </label>
-          <div v-if="errors.passwordConfirm" class="invalid-feedback">
-            {{ errors.passwordConfirm }}
-          </div>
-        </div>
-
-        <button type="submit" class="btn btn-primary w-100 py-3 mb-3" :disabled="isLoading">
-          <span
-            v-if="isLoading"
-            class="spinner-border spinner-border-sm me-2"
-            role="status"
-            aria-hidden="true"
-          ></span>
-          <i v-else class="bi bi-person-plus me-2"></i>
-          {{ isLoading ? t('auth.register.submitting') : t('auth.register.submit') }}
-        </button>
-
-        <div class="text-center">
-          <span class="text-muted">{{ t('auth.register.hasAccount') }}</span>
-          <RouterLink
-            :to="{ name: 'Login' }"
-            class="text-decoration-none text-primary fw-semibold ms-1"
-            @mouseenter="prefetchLogin"
-            @focusin="prefetchLogin"
-          >
-            {{ t('auth.register.login') }}
-          </RouterLink>
-        </div>
+    <div v-else-if="invitationRequired && !invitationValid" class="text-center">
+      <p class="text-muted mb-3">{{ t('auth.register.inviteCodeHint') }}</p>
+      <form class="auth-invite-code" @submit.prevent="submitInviteCode">
+        <AuthField
+          id="inviteCode"
+          v-model.trim="inviteCodeInput"
+          :error="inviteCodeError"
+          :label="t('auth.register.inviteCode')"
+          :disabled="isValidatingInvite"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <AuthSubmitButton
+          :loading="isValidatingInvite"
+          :loading-label="t('common.loading')"
+          :label="t('auth.register.inviteCodeApply')"
+        />
       </form>
-    </template>
+      <p class="small text-muted mb-3">{{ t('auth.register.inviteContactAdmin') }}</p>
+      <AuthLoginLink class="btn btn-outline-primary">{{ t('auth.register.login') }}</AuthLoginLink>
+    </div>
+    <form v-else @submit.prevent="submitForm" novalidate>
+      <div v-if="errors.general" class="alert alert-danger" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>{{ errors.general }}
+      </div>
+      <AuthField
+        v-for="field in identityFields"
+        :id="field.id"
+        :key="field.id"
+        v-model="form[field.id]"
+        type="text"
+        :icon="field.icon"
+        :label="field.label"
+        :autocomplete="field.autocomplete"
+        :error="errors[field.id]"
+        :disabled="isLoading"
+      />
+      <AuthField
+        id="email"
+        v-model="form.email"
+        type="email"
+        icon="bi-envelope"
+        autocomplete="email"
+        placeholder="email@example.com"
+        :label="t('auth.login.email')"
+        :error="errors.email"
+        :disabled="isLoading || emailLocked"
+        :readonly="emailLocked"
+      />
+      <NewPasswordFields
+        v-model:password="form.password"
+        v-model:confirmation="form.passwordConfirm"
+        :password-label="t('auth.login.password')"
+        :confirmation-label="t('auth.register.confirmPassword')"
+        :errors="errors"
+        :disabled="isLoading"
+      />
+      <AuthSubmitButton
+        class="py-3"
+        icon="bi-person-plus"
+        :loading="isLoading"
+        :loading-label="t('auth.register.submitting')"
+        :label="t('auth.register.submit')"
+      />
+      <div class="text-center">
+        <span class="text-muted">{{ t('auth.register.hasAccount') }}</span>
+        <AuthLoginLink class="text-decoration-none text-primary fw-semibold ms-1">
+          {{ t('auth.register.login') }}
+        </AuthLoginLink>
+      </div>
+    </form>
   </AuthPageShell>
 </template>

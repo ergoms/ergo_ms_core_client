@@ -41,7 +41,6 @@ export async function resetSystemThemeRecord(theme, ctx) {
     endpoints,
     confirmAction,
     toast,
-    logError,
     selectedScope,
     editingVariant,
     themes,

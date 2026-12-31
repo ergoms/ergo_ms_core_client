@@ -18,18 +18,12 @@
 <script setup>
 import StretchedButton from '@/components/StretchedButton.vue'
 import { ChevronRight, Dot } from '@lucide/vue'
-import { computed, inject } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { computed } from 'vue'
 import LucideIcon from '@/components/LucideIcon.vue'
-import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { resolveMenuItemTitle } from '@/i18n/resolveMenuItemTitle.js'
-import { MENU_ICON_SIZES_KEY, getDefaultMenuIconSizes } from './composables/useMenuIconSizes'
-import { isMenuItemActive } from './composables/isMenuItemActive.js'
-import { canNavigateToRoute, isSameMenuRoutePath, safeNavigateByName } from './composables/safeMenuNavigate.js'
 import { buildMenuItemGroupId } from './composables/useMenuNavigation.js'
 import MenuPeekLabel from '@/components/menu/MenuPeekLabel.vue'
 import MenuItemTrailingHost from '@/components/menu/MenuItemTrailingHost.vue'
-import { prefetchRouteByName } from '@/js/utils/prefetchRoute.js'
+import { useMenuEntry } from './composables/useMenuEntry.js'
 
 const props = defineProps({
   item: { type: Object, required: true },
@@ -38,137 +32,23 @@ const props = defineProps({
   openStates: { type: Object, required: true }
 })
 
-const router = useRouter()
-const route = useRoute()
-const { locale } = useAppI18n()
 const emit = defineEmits(['navigate', 'toggle-group'])
-
-const injectedIconSizes = inject(MENU_ICON_SIZES_KEY, null)
-const iconSizes = computed(() => injectedIconSizes?.value ?? getDefaultMenuIconSizes())
-
-const displayTitle = computed(() => {
-  void locale.value
-  return resolveMenuItemTitle(props.item, router)
-})
-
 const groupId = computed(() => buildMenuItemGroupId(props.item, props.level))
-
-// Объединяем children и list в один массив для отображения, сохраняя порядок по order
-const allChildren = computed(() => {
-  const allItems = []
-
-  if (props.item.list) {
-    props.item.list.forEach((item) => {
-      allItems.push({ ...item, isList: true })
-    })
-  }
-
-  if (props.item.children) {
-    props.item.children.forEach((item) => {
-      allItems.push({ ...item, isList: false })
-    })
-  }
-
-  allItems.sort((a, b) => {
-    const orderA = a.order !== undefined ? a.order : (a.isList ? 999999 : 0)
-    const orderB = b.order !== undefined ? b.order : (b.isList ? 999999 : 0)
-    return orderA - orderB
-  })
-
-  return allItems
-})
-
-// Проверка, является ли элемент группой (имеет дочерние элементы)
-const isGroup = computed(() => {
-  return allChildren.value.length > 0
-})
-
-// Состояние открытости группы
-const isOpen = computed(() => {
-  return props.openStates[groupId.value] || false
-})
-
-const isActive = computed(() => isMenuItemActive(props.item, { route, router }))
-
-const isGroupActive = computed(() => {
-  if (!isGroup.value) return false
-
-  return checkChildrenActiveRecursive(allChildren.value)
-})
-
-const checkChildrenActiveRecursive = (children) => {
-  if (!children || children.length === 0) return false
-
-  return children.some((child) => {
-    if (isMenuItemActive(child, { route, router })) {
-      return true
-    }
-
-    const nestedChildren = [
-      ...(child.list || []),
-      ...(child.children || []),
-    ]
-    if (nestedChildren.length > 0) {
-      return checkChildrenActiveRecursive(nestedChildren)
-    }
-
-    return false
-  })
-}
-
-function prefetchItemRoute() {
-  const routeName = props.item.routeName
-  if (routeName) {
-    prefetchRouteByName(router, routeName)
-  }
-}
-
-// Обработка клика по элементу
-const handleClick = (event) => {
-  event.preventDefault()
-  
-  if (props.item.item_type === 'external' && props.item.externalUrl) {
-    emit('navigate', props.item)
-    return
-  }
-  
-  if (isGroup.value) {
-    const routeName = props.item.routeName
-    const hasTargetRoute = canNavigateToRoute(router, routeName)
-    const targetRoute = hasTargetRoute ? router.resolve({ name: routeName }) : null
-
-    if (isOpen.value) {
-      emit('toggle-group', groupId.value)
-      return
-    }
-
-    emit('toggle-group', groupId.value)
-
-    if (hasTargetRoute && !isSameMenuRoutePath(route.path, targetRoute?.path)) {
-      safeNavigateByName(router, routeName)
-    }
-    return
-  } else if (props.item.isOffcanvas || props.item.page) {
-    emit('navigate', props.item)
-  } else if (props.item.routeName) {
-    safeNavigateByName(router, props.item.routeName)
-  }
-}
-
-const itemIconName = computed(() =>
-  typeof props.item.icon === 'string' ? props.item.icon : '',
+const isOpen = computed(() => Boolean(props.openStates[groupId.value]))
+const { children, isGroup, isActive, iconName, iconSizes, displayTitle, prefetch, handleClick } = useMenuEntry(
+  () => props.item,
+  { isOpen: () => isOpen.value, toggle: () => emit('toggle-group', groupId.value), navigate: item => emit('navigate', item) },
 )
-
 </script>
 
 <template>
   <li class="menu-item" :class="{ 'menu-item--group': isGroup }">
-    <div class="menu-item__content nav-btn" :class="{ 'menu-item--active': isActive || isGroupActive }" :data-menu-level="level" @pointerenter="prefetchItemRoute">
+    <div class="menu-item__content nav-btn" :class="{ 'menu-item--active': isActive }" :data-menu-level="level" @pointerenter="prefetch">
       <StretchedButton :label="displayTitle" :aria-expanded="isGroup ? isOpen : undefined"
-        @focus="prefetchItemRoute" @click="handleClick" />
+        @focus="prefetch" @click="handleClick" />
       <div class="menu-item__label">
         <div class="menu-item__icon icon-flex">
-          <LucideIcon v-if="itemIconName" :name="itemIconName" :size="iconSizes.item"/>
+          <LucideIcon v-if="iconName" :name="iconName" :size="iconSizes.item"/>
           <Dot v-else :size="iconSizes.item" />
         </div>
         <MenuPeekLabel :text="displayTitle" :visible="isHovering" :title="displayTitle" class="menu-item__name"/>
@@ -182,7 +62,7 @@ const itemIconName = computed(() =>
     </div>
     <div v-if="isGroup" class="menu-item__children-wrap" :class="{ 'is-open': isOpen }">
       <ul class="menu-item__children">
-        <MenuItem v-for="(child, index) in allChildren" :key="index" :item="child" :level="level + 1" :isHovering="isHovering" :openStates="openStates" @navigate="$emit('navigate', $event)" @toggle-group="$emit('toggle-group', $event)"/>
+        <MenuItem v-for="(child, index) in children" :key="index" :item="child" :level="level + 1" :isHovering="isHovering" :openStates="openStates" @navigate="$emit('navigate', $event)" @toggle-group="$emit('toggle-group', $event)"/>
       </ul>
     </div>
   </li>

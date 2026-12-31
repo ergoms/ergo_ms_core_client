@@ -80,6 +80,19 @@ export async function getPages() {
   return response.data
 }
 
+export async function getApiEndpoints() {
+  const response = await apiClient.get(endpoints.cms.apiEndpoints)
+  return response.data
+}
+
+export function syncPages() {
+  return apiClient.post(endpoints.cms.syncPages, {}, true)
+}
+
+export function syncApiEndpoints() {
+  return apiClient.post(endpoints.cms.syncApiEndpoints, {}, true)
+}
+
 async function getAccessList(endpoint, params) {
   const { data } = await apiClient.get(endpoint, params, true)
   if (usesServerListParams(params)) return normalizePaginatedList(data)

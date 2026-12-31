@@ -25,6 +25,7 @@ export const cmsEndpoints = {
     },
     cms: {
         getpages: 'cms/get-cms-pages',
+        syncPages: 'cms/patch-all-project-pages',
         apiEndpoints: 'cms/api-endpoints',
         syncApiEndpoints: 'cms/sync-api-endpoints',
 

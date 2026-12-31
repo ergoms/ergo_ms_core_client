@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import StretchedButton from '@/components/StretchedButton.vue'
 import { useRouter } from 'vue-router'
-import { Archive, ArchiveRestore, EyeOff, } from '@lucide/vue'
+import { Archive, ArchiveRestore, EyeOff } from '@lucide/vue'
+import IconActionButton from '@/components/IconActionButton.vue'
 import { resolveNotificationIconName } from '@/core/notifications/js/icon-resolver.js'
 import NotificationActions from '@/core/notifications/components/NotificationActions.vue'
 import HoverTooltip from '@/components/HoverTooltip.vue'
@@ -77,13 +78,14 @@ const levelClass = computed(() => {
 
 const iconName = computed(() => resolveNotificationIconName(props.notification))
 
-const hasTarget = computed(() => {
+const hasPendingActions = computed(() => {
   const item = props.notification
-  if (item?.actions_state === 'pending' && Array.isArray(item?.actions) && item.actions.length) {
-    return false
-  }
-  return Boolean(item?.route?.name) || Boolean(item?.link_url)
+  return item.actions_state === 'pending' && Array.isArray(item.actions) && item.actions.length > 0
 })
+
+const hasTarget = computed(() =>
+  !hasPendingActions.value && Boolean(props.notification.route?.name || props.notification.link_url),
+)
 
 const sourceLabel = computed(() => {
   const item = props.notification
@@ -95,24 +97,13 @@ const sourceLabel = computed(() => {
   return item.module_label || item.source_module
 })
 
-function formatTimeOnly(iso) {
-  return formatTime(iso)
-}
-
-function formatWeekdayTime(iso) {
-  const day = formatWeekday(iso, 'short')
-  const time = formatTime(iso)
-  return [day, time].filter(Boolean).join(' ')
-}
-
 const formattedDate = computed(() => {
-  if (props.dateStyle === 'time') {
-    return formatTimeOnly(props.notification.created_at)
-  }
+  const created = props.notification.created_at
+  if (props.dateStyle === 'time') return formatTime(created)
   if (props.dateStyle === 'weekday') {
-    return formatWeekdayTime(props.notification.created_at)
+    return [formatWeekday(created, 'short'), formatTime(created)].filter(Boolean).join(' ')
   }
-  const formatted = formatDateTime(props.notification.created_at)
+  const formatted = formatDateTime(created)
   return formatted === '—' ? '' : formatted
 })
 
@@ -171,18 +162,6 @@ async function onItemClick() {
     emit('mark-read', props.notification.id)
   }
 }
-
-function onArchive() {
-  emit('archive', props.notification.id)
-}
-
-function onUnarchive() {
-  emit('unarchive', props.notification.id)
-}
-
-function onHideSidebar() {
-  emit('hide-sidebar', props.notification.id)
-}
 </script>
 
 <template>
@@ -217,7 +196,7 @@ function onHideSidebar() {
         {{ notification.body }}
       </button>
 
-      <NotificationActions :notification="notification" />
+      <NotificationActions :notification="notification" :pending="hasPendingActions" />
 
       <div class="notif-item__bottom">
         <HoverTooltip v-if="sourceLabel" :text="sourceLabel" only-when-truncated class="notif-item__source-tip">
@@ -226,21 +205,18 @@ function onHideSidebar() {
         <span v-else class="notif-item__source-spacer" aria-hidden="true" />
 
         <div class="notif-item__actions">
-          <HoverTooltip v-if="showSidebarHide" :text="t('settings.inbox.hideFromBell')">
-            <button type="button" class="notif-item__action-btn" :aria-label="t('settings.inbox.hideFromBell')" @click="onHideSidebar">
-              <EyeOff :size="14" aria-hidden="true" />
-            </button>
-          </HoverTooltip>
-          <HoverTooltip v-if="!compact && archivedView" :text="t('settings.inbox.restoreFromArchive')">
-            <button type="button" class="notif-item__action-btn" :aria-label="t('settings.inbox.restoreFromArchive')" @click="onUnarchive">
-              <ArchiveRestore :size="14" aria-hidden="true" />
-            </button>
-          </HoverTooltip>
-          <HoverTooltip v-else-if="!compact" :text="t('settings.inbox.toArchive')">
-            <button type="button" class="notif-item__action-btn" :aria-label="t('settings.inbox.toArchive')" @click="onArchive">
-              <Archive :size="14" aria-hidden="true" />
-            </button>
-          </HoverTooltip>
+          <IconActionButton
+            v-if="showSidebarHide" :text="t('settings.inbox.hideFromBell')" :icon="EyeOff"
+            size="sm" :icon-size="14" @click="emit('hide-sidebar', notification.id)"
+          />
+          <IconActionButton
+            v-if="!compact && archivedView" :text="t('settings.inbox.restoreFromArchive')" :icon="ArchiveRestore"
+            size="sm" :icon-size="14" @click="emit('unarchive', notification.id)"
+          />
+          <IconActionButton
+            v-else-if="!compact" :text="t('settings.inbox.toArchive')" :icon="Archive"
+            size="sm" :icon-size="14" @click="emit('archive', notification.id)"
+          />
         </div>
       </div>
     </div>
@@ -497,32 +473,6 @@ function onHideSidebar() {
   align-items: center;
   gap: 0.1rem;
   margin-left: auto;
-}
-
-.notif-item__action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-secondary-text);
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-
-  &:hover {
-    background-color: var(--color-secondary-background);
-    color: var(--color-primary-text);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-accent, var(--bs-primary));
-    outline-offset: 1px;
-  }
-
 }
 
 @media (width < $ui-bp-sm) {

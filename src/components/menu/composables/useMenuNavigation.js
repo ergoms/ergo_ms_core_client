@@ -13,24 +13,20 @@ export function buildMenuItemGroupId(item, level) {
   return `${item.routeName || item.page || item.name}_${level}`
 }
 
-function getMenuItemNestedItems(item) {
-  return [...(item.list || []), ...(item.children || [])]
+export function menuChildren(item) {
+  const rows = [...(item.list || []), ...(item.children || [])]
+  const order = row => row.order ?? (row.list || row.children ? 0 : Number.MAX_SAFE_INTEGER)
+  return rows.sort((a, b) => order(a) - order(b))
 }
 
-function routeBelongsToMenuItem(routeName, item) {
-  if (item.routeName === routeName) {
-    return true
+// За один обход находим раздел и все группы, которые нужно раскрыть для маршрута.
+function findRoutePath(items, routeName) {
+  for (const item of items) {
+    if (item.routeName === routeName) return [item]
+    const path = findRoutePath(item.list || [], routeName) || findRoutePath(item.children || [], routeName)
+    if (path) return [item, ...path]
   }
-
-  return getMenuItemNestedItems(item).some((child) => routeBelongsToMenuItem(routeName, child))
-}
-
-function routeBelongsToSection(routeName, section) {
-  if (section.routeName === routeName) {
-    return true
-  }
-
-  return getMenuItemNestedItems(section).some((item) => routeBelongsToMenuItem(routeName, item))
+  return null
 }
 
 /**
@@ -43,52 +39,15 @@ export function useMenuNavigation(menuSections) {
   const nestedOpenStates = ref({})
   const manuallyCollapsedNested = ref(new Set())
 
-  const findParentGroupKeyByRoute = (routeName, sections) => {
-    for (const section of sections) {
-      if (routeBelongsToSection(routeName, section)) {
-        return getMenuGroupKey(section)
-      }
-    }
-    return null
-  }
-
-  const openNestedGroupsForRoute = (routeName, sections) => {
-    const visitItems = (items, level) => {
-      if (!items?.length) return false
-
-      for (const item of items) {
-        if (item.routeName === routeName) {
-          return true
-        }
-
-        const nested = getMenuItemNestedItems(item)
-        if (!nested.length) {
-          continue
-        }
-
-        if (visitItems(nested, level + 1)) {
-          const groupId = buildMenuItemGroupId(item, level)
-          if (!manuallyCollapsedNested.value.has(groupId)) {
-            nestedOpenStates.value[groupId] = true
-          }
-          return true
-        }
-      }
-
-      return false
-    }
-
-    for (const section of sections) {
-      visitItems(getMenuItemNestedItems(section), 0)
-    }
-  }
-
   const syncOpenGroupForRoute = (currentRouteName) => {
     if (!menuSections.value?.length || !currentRouteName) {
       return
     }
 
-    const parentGroupKey = findParentGroupKeyByRoute(currentRouteName, menuSections.value)
+    const rootRoute = route.matched[0]?.name
+    const path = findRoutePath(menuSections.value, currentRouteName)
+      || (rootRoute && rootRoute !== currentRouteName && findRoutePath(menuSections.value, rootRoute))
+    const parentGroupKey = getMenuGroupKey(path?.[0])
 
     if (!parentGroupKey) {
       manuallyCollapsedGroups.value.clear()
@@ -105,7 +64,10 @@ export function useMenuNavigation(menuSections) {
       openGroupKey.value = parentGroupKey
     }
 
-    openNestedGroupsForRoute(currentRouteName, menuSections.value)
+    for (let index = 1; index < path.length - 1; index++) {
+      const groupId = buildMenuItemGroupId(path[index], index - 1)
+      if (!manuallyCollapsedNested.value.has(groupId)) nestedOpenStates.value[groupId] = true
+    }
   }
 
   const toggleGroup = (groupKey) => {
@@ -133,11 +95,9 @@ export function useMenuNavigation(menuSections) {
   }
 
   watch(
-    () => route.matched,
-    (newMatched) => {
-      syncOpenGroupForRoute(newMatched[0]?.name)
-    },
-    { immediate: false },
+    [() => route.matched, menuSections],
+    () => syncOpenGroupForRoute(route.name || route.matched[0]?.name),
+    { immediate: true },
   )
 
   return {

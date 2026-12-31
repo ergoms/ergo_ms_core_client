@@ -152,7 +152,16 @@ const config = defineConfig({
       // sharedList — у esmExternalRequirePlugin; HOST_SHARED остаётся top-level.
       external: [...HOST_SHARED],
       output: {
-        codeSplitting: { groups: chartGroups },
+        codeSplitting: {
+          groups: [
+            ...chartGroups,
+            // Служебные функции нужны и страницам без фильтров. Не втягиваем в них весь набор полей.
+            { name: 'remote_runtime', test: /plugin-vue:export-helper|[\\/]@lucide[\\/]vue[\\/]dist[\\/]esm[\\/]createLucideIcon/ },
+            // В режиме lib браузер иначе запрашивает по файлу на каждый элемент и значок.
+            { name: 'remote_controls', test: /[\\/]core[\\/]client[\\/]src[\\/]components[\\/](SelectBox|FilterMenu)\.vue$/ },
+            { name: 'remote_ui', test: /[\\/]client[\\/]ui[\\/]index\.js$/ },
+          ],
+        },
         assetFileNames: 'assets/[name]-[hash][extname]',
         chunkFileNames: 'chunks/[name]-[hash].js',
         paths: {

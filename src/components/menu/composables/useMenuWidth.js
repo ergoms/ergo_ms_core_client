@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 
 import { tGlobal } from '@/i18n/index.js'
 import { getSiteWordmarkText } from '@/js/siteWordmark.js'
@@ -19,182 +19,60 @@ function effectiveMaxMenuWidth() {
 /**
  * Composable для управления шириной меню
  */
-export function useMenuWidth() {
+export function useMenuWidth({
+  menuSections, userStore, getSeparator, shouldShowSeparator, onChange, isCollapsed, brandMeasureText,
+}) {
   const menuWidth = ref(260)
   const minMenuWidth = 240
-  const maxMenuWidth = MENU_WIDTH_ABSOLUTE_MAX
   let widthUpdateTimeout = null
 
-  const getMinNameWidthForToolbar = (context) => {
+  let context
+
+  function toolbarWidth() {
+    // Аватар, отступы, три кнопки и границы панели.
+    const fixedWidth = 40 + 15 + 32 * 3 + 2 * 2 + 40 + 20
+    if (!userStore.user) return fixedWidth + 60
     context.font = MENU_ITEM_MEASURE_FONT
-    return context.measureText(tGlobal('menu.sidebar.measureNameSample')).width
+    const name = context.measureText(tGlobal('menu.sidebar.measureNameSample')).width
+    context.font = '12px system-ui, -apple-system, sans-serif'
+    const status = context.measureText(tGlobal('menu.sidebar.measureOnlineStatus')).width
+    return fixedWidth + Math.max(name, status) + 15
   }
 
-  const calculateToolbarWidth = (userStore) => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') {
-      return 0
+  function calculateOptimalWidth() {
+    context ??= document.createElement('canvas').getContext('2d')
+    if (!context) return minMenuWidth
+    let widest = toolbarWidth()
+    const fit = (text, padding) => {
+      if (text) widest = Math.max(widest, context.measureText(text).width + padding)
     }
-
-    try {
-      const canvas = document.createElement('canvas')
-      const context = canvas.getContext('2d')
-
-      let toolbarWidth = 40
-
-      if (userStore.user) {
-        const nameWidth = getMinNameWidthForToolbar(context)
-        context.font = '12px system-ui, -apple-system, sans-serif'
-        const statusWidth = context.measureText(tGlobal('menu.sidebar.measureOnlineStatus')).width
-        toolbarWidth += Math.max(nameWidth, statusWidth) + 15
-      } else {
-        toolbarWidth += 60
-      }
-
-      toolbarWidth += 15
-      toolbarWidth += 32 * 3
-      toolbarWidth += 2 * 2
-      toolbarWidth += 40
-      toolbarWidth += 20
-
-      return toolbarWidth
-    } catch {
-      return 280
-    }
-  }
-
-  const calculateOptimalWidth = (
-    menuSections,
-    userStore,
-    getSeparator,
-    shouldShowSeparator,
-    brandMeasureText = null,
-  ) => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') {
-      return minMenuWidth
-    }
-
-    const canvas = document.createElement('canvas')
-    const context = canvas.getContext('2d')
-
-    let maxWidth = 0
 
     context.font = SITE_BRAND_MEASURE_FONT
-    const siteNameWidth = context.measureText(getSiteWordmarkText()).width + 100
-    maxWidth = Math.max(maxWidth, siteNameWidth)
-    if (typeof brandMeasureText === 'string' && brandMeasureText.trim()) {
-      const moduleBrandWidth = context.measureText(brandMeasureText.trim()).width + 100
-      maxWidth = Math.max(maxWidth, moduleBrandWidth)
-    }
-
+    fit(getSiteWordmarkText(), 100)
+    fit(brandMeasureText.value?.trim(), 100)
     context.font = MENU_ITEM_MEASURE_FONT
-
-    if (menuSections && Array.isArray(menuSections)) {
-      menuSections.forEach(section => {
-        if (!section || !section.title) return
-
-        const titleWidth = context.measureText(section.title).width + 72
-        maxWidth = Math.max(maxWidth, titleWidth)
-
-        if (section.list && Array.isArray(section.list)) {
-          section.list.forEach(item => {
-            if (!item || !item.name) return
-            const itemWidth = context.measureText(item.name).width + 64
-            maxWidth = Math.max(maxWidth, itemWidth)
-          })
-        }
-      })
-
-      for (let i = 0; i < menuSections.length; i++) {
-        if (shouldShowSeparator(i)) {
-          const separatorText = getSeparator(i)
-          if (separatorText) {
-            const separatorWidth = context.measureText(separatorText).width + 56
-            maxWidth = Math.max(maxWidth, separatorWidth)
-          }
-        }
-      }
+    for (const [index, section] of menuSections.value.entries()) {
+      fit(section.title, 72)
+      for (const item of section.list || []) fit(item.name, 64)
+      if (shouldShowSeparator(index)) fit(getSeparator(index), 56)
     }
-
-    const toolbarWidth = calculateToolbarWidth(userStore)
-    maxWidth = Math.max(maxWidth, toolbarWidth)
-
-    maxWidth += 8
-
-    const capped = Math.min(maxWidth, effectiveMaxMenuWidth())
-    return Math.max(capped, minMenuWidth)
+    return Math.max(minMenuWidth, Math.min(widest + 8, effectiveMaxMenuWidth()))
   }
 
-  const updateMenuWidth = (
-    menuSections,
-    userStore,
-    getSeparator,
-    shouldShowSeparator,
-    onChange,
-    isCollapsed,
-    brandMeasureText = null,
-  ) => {
-    if (typeof window !== 'undefined') {
-      if (widthUpdateTimeout) {
-        clearTimeout(widthUpdateTimeout)
-      }
-
-      widthUpdateTimeout = setTimeout(() => {
-        const newWidth = calculateOptimalWidth(
-          menuSections,
-          userStore,
-          getSeparator,
-          shouldShowSeparator,
-          brandMeasureText,
-        )
-        if (newWidth !== menuWidth.value) {
-          menuWidth.value = newWidth
-          onChange?.(isCollapsed, menuWidth.value)
-        }
-      }, 150)
-    }
-  }
-
-  const initializeMenuWidth = (
-    menuSections,
-    userStore,
-    getSeparator,
-    shouldShowSeparator,
-    onChange,
-    isCollapsed,
-    brandMeasureText = null,
-  ) => {
-    if (typeof window === 'undefined') {
-      return
-    }
-
-    const newWidth = calculateOptimalWidth(
-      menuSections,
-      userStore,
-      getSeparator,
-      shouldShowSeparator,
-      brandMeasureText,
-    )
-
-    if (newWidth !== menuWidth.value) {
-      menuWidth.value = newWidth
-    }
-
-    onChange?.(isCollapsed, menuWidth.value)
-  }
-
-  const setupWidthTracking = (callback) => {
+  function measure(force = false) {
+    clearTimeout(widthUpdateTimeout)
     if (typeof window === 'undefined') return
-
-    window.addEventListener('resize', callback)
+    const width = calculateOptimalWidth()
+    if (!force && width === menuWidth.value) return
+    menuWidth.value = width
+    onChange(isCollapsed.value, width)
   }
 
-  return {
-    menuWidth,
-    minMenuWidth,
-    maxMenuWidth,
-    calculateOptimalWidth,
-    updateMenuWidth,
-    initializeMenuWidth,
-    setupWidthTracking
+  function updateMenuWidth() {
+    clearTimeout(widthUpdateTimeout)
+    widthUpdateTimeout = setTimeout(measure, 150)
   }
+
+  onScopeDispose(() => clearTimeout(widthUpdateTimeout))
+  return { menuWidth, updateMenuWidth, initializeMenuWidth: () => measure(true) }
 }

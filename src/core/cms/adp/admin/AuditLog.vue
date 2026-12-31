@@ -1,25 +1,19 @@
 ﻿<script setup>
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { logError } from '@/js/utils/logError.js'
+import AdminPageTabs from './AdminPageTabs.vue'
 import { useToast } from '@/js/utils/toast.js'
 import { checkAccessToAdminPanel } from '@/core/cms/adp/admin/js/adminAccessApi.js'
 import { accessDeniedState } from '@/js/accessDeniedState'
 import SpinnerLoading from '@/components/SpinnerLoading.vue'
-import { tGlobal } from '@/i18n/index.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 
-const AuditLogPanel = defineAsyncComponent(() =>
-  import('@/core/audit/components/AuditLogPanel.vue'),
-)
-const ClientMonitorPanel = defineAsyncComponent(() =>
-  import('@/core/client_monitor/components/ClientMonitorPanel.vue'),
-)
+const loadAudit = () => import('@/core/audit/components/AuditLogPanel.vue')
+const loadClient = () => import('@/core/client_monitor/components/ClientMonitorPanel.vue')
+const AuditLogPanel = defineAsyncComponent(loadAudit)
+const ClientMonitorPanel = defineAsyncComponent(loadClient)
 
 const { t } = useAppI18n()
 const toast = useToast()
-const route = useRoute()
-const router = useRouter()
 
 const isCheckingAccess = ref(true)
 const hasAdminAccess = ref(false)
@@ -35,45 +29,25 @@ const UNDO_FIXED_FILTERS = Object.freeze({
 })
 
 const tabs = computed(() => [
-  { id: 'audit', label: t('admin.audit.tabAudit') },
-  { id: 'client', label: t('admin.audit.tabClient') },
-  { id: 'undos', label: t('admin.audit.tabUndos') },
+  { id: 'audit', label: t('admin.audit.tabAudit'), load: loadAudit },
+  { id: 'client', label: t('admin.audit.tabClient'), load: loadClient },
+  { id: 'undos', label: t('admin.audit.tabUndos'), load: loadAudit },
 ])
 
-const activeTab = computed(() => {
-  const tab = typeof route.query.tab === 'string' ? route.query.tab : 'audit'
-  return tabs.value.some((item) => item.id === tab) ? tab : 'audit'
-})
-
-function selectTab(tabId) {
-  if (tabId === activeTab.value) {
-    return
-  }
-
-  router.replace({
-    path: route.path,
-    query: tabId === 'audit' ? {} : { tab: tabId },
-  })
-}
-
-function prefetchTab(tabId) {
-  if (tabId === 'client') {
-    void import('@/core/client_monitor/components/ClientMonitorPanel.vue')
-  } else if (tabId === 'audit' || tabId === 'undos') {
-    void import('@/core/audit/components/AuditLogPanel.vue')
-  }
+function queryForTab(tab) {
+  return tab === 'audit' ? {} : { tab }
 }
 
 onMounted(async () => {
   // Пока идёт access-check — прогреваем чанк панели (иначе waterfall: check → chunk → API).
-  const panelPrefetch = import('@/core/audit/components/AuditLogPanel.vue')
+  const panelPrefetch = loadAudit()
   try {
     const accessData = await checkAccessToAdminPanel()
     if (!accessData.access_to_panel) {
-      toast.error(tGlobal('admin.audit.noAdminAccess'))
+      toast.error(t('admin.audit.noAdminAccess'))
       accessDeniedState.active = true
-      accessDeniedState.title = tGlobal('admin.access.deniedTitle')
-      accessDeniedState.message = tGlobal('admin.access.adminRequired')
+      accessDeniedState.title = t('admin.access.deniedTitle')
+      accessDeniedState.message = t('admin.access.adminRequired')
       return
     }
     hasAdminAccess.value = true
@@ -81,8 +55,8 @@ onMounted(async () => {
   } catch (error) {
     logError('Аудит: ошибка проверки прав', error)
     accessDeniedState.active = true
-    accessDeniedState.title = tGlobal('admin.access.deniedTitle')
-    accessDeniedState.message = tGlobal('admin.audit.accessCheckFailed')
+    accessDeniedState.title = t('admin.access.deniedTitle')
+    accessDeniedState.message = t('admin.audit.accessCheckFailed')
   } finally {
     isCheckingAccess.value = false
   }
@@ -96,41 +70,22 @@ onMounted(async () => {
 
   <div v-else-if="hasAdminAccess" class="admin-page">
     <div class="page-header">
-      <h1 class="page-title">{{ tGlobal('admin.audit.pageTitle') }}</h1>
-      <p class="page-subtitle">{{ tGlobal('admin.audit.pageSubtitle') }}</p>
+      <h1 class="page-title">{{ t('admin.audit.pageTitle') }}</h1>
+      <p class="page-subtitle">{{ t('admin.audit.pageSubtitle') }}</p>
     </div>
 
-    <ul class="nav nav-tabs audit-log-tabs" role="tablist">
-      <li v-for="tab in tabs" :key="tab.id" class="nav-item" role="presentation">
-        <button
-          type="button"
-          class="nav-link"
-          :class="{ active: activeTab === tab.id }"
-          role="tab"
-          :aria-selected="activeTab === tab.id"
-          @mouseenter="prefetchTab(tab.id)"
-          @focus="prefetchTab(tab.id)"
-          @click="selectTab(tab.id)"
-        >
-          {{ tab.label }}
-        </button>
-      </li>
-    </ul>
-
-    <div class="content-card" role="tabpanel">
-      <AuditLogPanel
-        v-if="activeTab === 'audit'"
-        search-input-id="audit-search-admin"
-        :fixed-filters="AUDIT_FIXED_FILTERS"
-      />
-      <ClientMonitorPanel v-else-if="activeTab === 'client'" />
-      <AuditLogPanel
-        v-else-if="activeTab === 'undos'"
-        search-input-id="audit-search-undos"
-        :fixed-filters="UNDO_FIXED_FILTERS"
-        :sync-route-query="false"
-      />
-    </div>
+    <AdminPageTabs v-slot="{ activeTab, panelAttrs }" :tabs="tabs" :label="t('admin.audit.pageTitle')" :query-for-tab="queryForTab">
+      <div class="content-card" v-bind="panelAttrs">
+        <ClientMonitorPanel v-if="activeTab === 'client'" />
+        <AuditLogPanel
+          v-else
+          :key="activeTab"
+          :search-input-id="activeTab === 'undos' ? 'audit-search-undos' : 'audit-search-admin'"
+          :fixed-filters="activeTab === 'undos' ? UNDO_FIXED_FILTERS : AUDIT_FIXED_FILTERS"
+          :sync-route-query="activeTab === 'audit'"
+        />
+      </div>
+    </AdminPageTabs>
   </div>
 </template>
 
@@ -139,53 +94,5 @@ onMounted(async () => {
 
 .loading-container {
   min-height: min(400px, 50dvh);
-}
-
-.audit-log-tabs {
-  display: flex;
-  flex-wrap: nowrap;
-  border-bottom: 1px solid var(--color-border);
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
-
-  .nav-item {
-    flex: 0 0 auto;
-  }
-
-  .nav-link {
-    color: var(--color-secondary-text);
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    padding: 0.5rem 1rem;
-    font-size: 0.9rem;
-    font-weight: 500;
-    background: transparent;
-    white-space: nowrap;
-
-    &:hover {
-      color: var(--color-primary-text);
-      border-bottom-color: var(--color-border);
-    }
-
-    &.active {
-      color: var(--color-accent);
-      border-bottom-color: var(--color-accent);
-      background: transparent;
-    }
-  }
-
-  @media (width < $ui-bp-sm) {
-    .nav-link {
-      padding: 0.5rem 0.75rem;
-      font-size: 0.8125rem;
-    }
-  }
 }
 </style>

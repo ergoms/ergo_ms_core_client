@@ -30,18 +30,11 @@
 <script setup>
 import StretchedButton from '@/components/StretchedButton.vue'
 import { ChevronRight, Dot } from '@lucide/vue'
-import { computed, inject } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
 import MenuItem from './MenuItem.vue'
 import LucideIcon from '@/components/LucideIcon.vue'
-import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { resolveMenuItemTitle } from '@/i18n/resolveMenuItemTitle.js'
-import { MENU_ICON_SIZES_KEY, getDefaultMenuIconSizes } from './composables/useMenuIconSizes'
-import { isMenuItemActive } from './composables/isMenuItemActive.js'
-import { canNavigateToRoute, isSameMenuRoutePath, safeNavigateByName } from './composables/safeMenuNavigate.js'
 import MenuPeekLabel from '@/components/menu/MenuPeekLabel.vue'
 import MenuItemTrailingHost from '@/components/menu/MenuItemTrailingHost.vue'
-import { prefetchRouteByName } from '@/js/utils/prefetchRoute.js'
+import { useMenuEntry } from './composables/useMenuEntry.js'
 
 const props = defineProps({
   data: { type: Object, required: true },
@@ -51,185 +44,36 @@ const props = defineProps({
   nestedOpenStates: { type: Object, default: () => ({}) },
 })
 
-const injectedIconSizes = inject(MENU_ICON_SIZES_KEY, null)
-const iconSizes = computed(() => injectedIconSizes?.value ?? getDefaultMenuIconSizes())
-
-const groupIconName = computed(() =>
-  typeof props.data.icon === 'string' ? props.data.icon : '',
-)
-
-// Объединяем list и children в один массив для отображения, сохраняя порядок по order
-const menuItems = computed(() => {
-  const allItems = []
-  
-  if (props.data.list) {
-    props.data.list.forEach(item => {
-      allItems.push({ ...item, isList: true })
-    })
-  }
-  
-  if (props.data.children) {
-    props.data.children.forEach(item => {
-      allItems.push({ ...item, isList: false })
-    })
-  }
-  
-  // Сортируем по order, чтобы сохранить исходный порядок из API
-  allItems.sort((a, b) => {
-    const orderA = a.order !== undefined ? a.order : (a.isList ? 999999 : 0)
-    const orderB = b.order !== undefined ? b.order : (b.isList ? 999999 : 0)
-    return orderA - orderB
-  })
-  
-  return allItems
-})
-
-// Проверяем, есть ли вообще элементы для отображения
-const hasMenuItems = computed(() => {
-  return (props.data.list && props.data.list.length > 0) || 
-         (props.data.children && props.data.children.length > 0)
-})
-
-const router = useRouter()
-const route = useRoute()
-const { locale } = useAppI18n()
 const emit = defineEmits(['toggle', 'navigate', 'toggle-nested'])
-
-const displayTitle = computed(() => {
-  void locale.value
-  return resolveMenuItemTitle(props.data, router)
-})
-
-const checkChildrenActiveRecursive = (children) => {
-  if (!children || children.length === 0) return false
-
-  return children.some((item) => {
-    if (isMenuItemActive(item, { route, router })) {
-      return true
-    }
-
-    const nestedChildren = [
-      ...(item.list || []),
-      ...(item.children || []),
-    ]
-    if (nestedChildren.length > 0) {
-      return checkChildrenActiveRecursive(nestedChildren)
-    }
-
-    return false
-  })
-}
-
-/** Активен ли пункт из списка детей группы (не сам заголовок). */
-const isChildMenuActive = computed(() => {
-  if (menuItems.value.length === 0) {
-    return false
-  }
-  return checkChildrenActiveRecursive(menuItems.value)
-})
-
-/** Текущий маршрут — страница группы или её потомок по префиксу имени/path. */
-const isGroupRouteOrDescendant = computed(() => {
-  if (route.name === props.data.routeName) {
-    return true
-  }
-
-  if (
-    props.data.routeName
-    && route.name
-    && route.name.startsWith(props.data.routeName)
-    && route.name !== props.data.routeName
-  ) {
-    if (!canNavigateToRoute(router, props.data.routeName)) {
-      return false
-    }
-    const parentRoute = router.resolve({ name: props.data.routeName })
-    if (parentRoute?.path && route.path.startsWith(parentRoute.path)) {
-      return true
-    }
-  }
-
-  return false
-})
-
-/** Подсветка заголовка группы — своя страница или любой потомок в меню. */
-const isGroupTitleActive = computed(() => {
-  if (isChildMenuActive.value) {
-    return true
-  }
-  return isGroupRouteOrDescendant.value
-})
-
-// Обработчик переключения вложенных групп
-function handleToggleNested(groupId) {
-  emit('toggle-nested', groupId)
-}
-
-// Обработчик навигации для вложенных элементов
-function handleNestedNavigate(item) {
-  emit('navigate', item)
-}
-
-function prefetchGroupRoute() {
-  const routeName = props.data.routeName
-  if (routeName) {
-    prefetchRouteByName(router, routeName)
-  }
-}
-
-function routeClick(event) {
-  event.preventDefault() // Всегда блокируем стандартную навигацию RouterLink
-
-  if (props.data.item_type === 'external' && props.data.externalUrl) {
-    emit('navigate', props.data)
-    return
-  }
-
-  const routeName = props.data.routeName
-  const hasTargetRoute = canNavigateToRoute(router, routeName)
-  const targetRoute = hasTargetRoute ? router.resolve({ name: routeName }) : null
-
-  if (hasMenuItems.value) {
-    if (props.isOpen) {
-      emit('toggle')
-      return
-    }
-
-    emit('toggle')
-
-    if (hasTargetRoute && !isSameMenuRoutePath(route.path, targetRoute?.path)) {
-      safeNavigateByName(router, routeName)
-    }
-    return
-  }
-
-  safeNavigateByName(router, routeName)
-}
+const { children, isGroup, isActive, iconName, iconSizes, displayTitle, prefetch, handleClick } = useMenuEntry(
+  () => props.data,
+  { isOpen: () => props.isOpen, toggle: () => emit('toggle'), navigate: item => emit('navigate', item) },
+)
 </script>
 
 <template>
   <li class="side-menu__group side-group">
-    <div class="side-title nav-btn" :class="{ 'side-title--active': isGroupTitleActive }" @pointerenter="prefetchGroupRoute">
-      <StretchedButton :label="displayTitle" :aria-expanded="hasMenuItems ? isOpen : undefined"
-        @focus="prefetchGroupRoute" @click="routeClick" />
+    <div class="side-title nav-btn" :class="{ 'side-title--active': isActive }" @pointerenter="prefetch">
+      <StretchedButton :label="displayTitle" :aria-expanded="isGroup ? isOpen : undefined"
+        @focus="prefetch" @click="handleClick" />
       <div class="side-title__label">
         <div class="side-icon icon-flex">
-          <LucideIcon v-if="groupIconName" :name="groupIconName" :size="iconSizes.item" />
+          <LucideIcon v-if="iconName" :name="iconName" :size="iconSizes.item" />
           <Dot v-else :size="iconSizes.item" />
         </div>
         <MenuPeekLabel :text="displayTitle" :visible="isHovering" :title="displayTitle" class="side-title__name"/>
       </div>
       <div class="side-title__trailing">
         <MenuItemTrailingHost :item="data" />
-        <div v-if="hasMenuItems" class="nav-icon icon-flex text-smooth-animation" :class="{ hidden: !isHovering }">
+        <div v-if="isGroup" class="nav-icon icon-flex text-smooth-animation" :class="{ hidden: !isHovering }">
           <ChevronRight :size="iconSizes.chevronGroup" :class="{ rotated: isOpen }" />
         </div>
       </div>
     </div>
 
-    <div v-if="hasMenuItems" class="side-group__list-wrap" :class="{ 'is-open': (isCollapsed || isHovering) && isOpen }">
+    <div v-if="isGroup" class="side-group__list-wrap" :class="{ 'is-open': (isCollapsed || isHovering) && isOpen }">
       <ul class="side-group__list">
-        <MenuItem v-for="(item, index) in menuItems" :key="index" :item="item" :level="0" :isHovering="isHovering" :openStates="nestedOpenStates" :style="{ transitionDelay: `${index * 40}ms` }" @navigate="handleNestedNavigate" @toggle-group="handleToggleNested"/>
+        <MenuItem v-for="(item, index) in children" :key="index" :item="item" :level="0" :isHovering="isHovering" :openStates="nestedOpenStates" v-csp-style="{ transitionDelay: `${index * 40}ms` }" @navigate="$emit('navigate', $event)" @toggle-group="$emit('toggle-nested', $event)"/>
       </ul>
     </div>
   </li>

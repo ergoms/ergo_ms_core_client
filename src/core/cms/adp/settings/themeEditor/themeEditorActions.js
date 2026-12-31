@@ -1,8 +1,7 @@
-/** Theme editor create/save/import/export actions. */
-
 import { computed } from 'vue'
 import { tGlobal } from '@/i18n/index.js'
-import { buildMediaUploadOptions } from '@/js/mediaUploadLimits.js'
+import { createThemeSaveActions } from './themeEditorSave.js'
+import { createThemeFileActions } from './themeEditorFiles.js'
 import {
   getDefaultColors,
   getBootstrapByCategories,
@@ -12,10 +11,7 @@ import { clientEnv } from '@/js/clientEnv.js'
 import { showUndoableSuccess } from '@/js/utils/toast.js'
 import { isColorLikeToken } from './themeContrast.js'
 import { normalizeColorToHex } from './colorFormat.js'
-import {
-  normalizeThemeAuthorForSave,
-  resolveThemeDisplayName,
-} from './resolveSystemThemeLabel.js'
+import { resolveThemeDisplayName } from './resolveSystemThemeLabel.js'
 import { themeUndoAudit } from './themeUndoAudit.js'
 import { THEME_UNDO_GROUPS } from './themeUndoGroups.js'
 
@@ -34,24 +30,16 @@ export function createThemeEditorActions(ctx) {
     draftTheme,
     editingVariant,
     endpoints,
-    fileInput,
     goToThemeList,
     isDraftSelected,
     isModuleScope,
     loadThemes,
-    mediaApiClient,
     modulePairHasUnsavedVariant,
-    persistCurrentVariantToPair,
-    persistVariantRecord,
-    saving,
     selectModulePair,
     selectTheme,
     selectedPairKey,
-    selectedScope,
     selectedThemeId,
     snapshotTheme,
-    syncCurrentToDraft,
-    syncPairMetadataToSibling,
     themes,
     toast,
   } = ctx
@@ -201,18 +189,14 @@ export function createThemeEditorActions(ctx) {
     applyEditorPreview()
   }
 
-  const updateColor = (key, value) => {
-    currentTheme.colors[key] = normalizeColorToHex(value)
+  function updateColorMap(map, key, value) {
+    currentTheme[map] ??= {}
+    currentTheme[map][key] = normalizeColorToHex(value)
     applyEditorPreview()
   }
 
-  const updateBootstrapColor = (key, value) => {
-    if (!currentTheme.bootstrap_colors) {
-      currentTheme.bootstrap_colors = {}
-    }
-    currentTheme.bootstrap_colors[key] = normalizeColorToHex(value)
-    applyEditorPreview()
-  }
+  const updateColor = (key, value) => updateColorMap('colors', key, value)
+  const updateBootstrapColor = (key, value) => updateColorMap('bootstrap_colors', key, value)
 
   const updateModuleToken = (key, value) => {
     if (!currentTheme.module_tokens) {
@@ -242,7 +226,7 @@ export function createThemeEditorActions(ctx) {
     const categories = getBootstrapByCategories()
     const base = isModuleScope.value ? editingVariant.value : currentTheme.base_theme
     const defaultKey = base === 'dark' ? 'darkDefault' : 'lightDefault'
-  
+
     for (const category of Object.values(categories)) {
       if (category.variables && category.variables[key]) {
         return category.variables[key][defaultKey] || ''
@@ -280,162 +264,6 @@ export function createThemeEditorActions(ctx) {
         },
       },
     )
-  }
-
-  // Сохранение текущего варианта (модуль) или темы (сайт)
-  const saveTheme = async () => {
-    if (!currentTheme.name.trim()) {
-      toast.error(tGlobal('settings.themes.nameRequired'))
-      return
-    }
-  
-    saving.value = true
-    try {
-      persistCurrentVariantToPair()
-
-      if (isModuleScope.value) {
-        const pair = themes.value.find((p) => p.module_pair === selectedPairKey.value)
-        const variantSnapshot = snapshotTheme(currentTheme)
-        variantSnapshot.base_theme = editingVariant.value
-        const res = await persistVariantRecord(editingVariant.value, variantSnapshot)
-        if (!res.success) {
-          toast.error(res.message || tGlobal('settings.themes.saveError'))
-          return
-        }
-
-        if (pair?.variants) {
-          pair.variants[editingVariant.value] = {
-            ...(pair.variants[editingVariant.value] || {}),
-            ...res.data,
-          }
-          pair.name = currentTheme.name
-        }
-
-        await syncPairMetadataToSibling()
-        toast.success(
-          tGlobal('settings.themes.variantSaved', { variant: editingVariant.value === 'dark' ? tGlobal('settings.themes.darkVariantParen') : tGlobal('settings.themes.lightVariantParen') }),
-        )
-
-        const savedPairKey = currentTheme.module_pair || selectedPairKey.value
-        await loadThemes()
-        const savedPair = themes.value.find((p) => p.module_pair === savedPairKey)
-        if (savedPair) {
-          selectModulePair(savedPair, editingVariant.value)
-          if (savedPair.is_active) {
-            applyActivatedTheme(savedPair)
-          }
-        }
-        return
-      }
-
-      const data = {
-        name: currentTheme.name,
-        description: currentTheme.description,
-        author: normalizeThemeAuthorForSave(currentTheme.author),
-        base_theme: isModuleScope.value ? editingVariant.value : currentTheme.base_theme,
-        module_key: currentTheme.module_key || null,
-        module_pair: currentTheme.module_pair || 'default',
-        colors: currentTheme.colors,
-        bootstrap_colors: currentTheme.bootstrap_colors,
-        module_tokens: currentTheme.module_tokens || {},
-      }
-    
-      let res
-      if (isDraftSelected.value) {
-        syncCurrentToDraft()
-        res = await apiClient.post(endpoints.themes.create, data)
-      } else if (currentTheme.id) {
-        res = await apiClient.put(endpoints.themes.update(currentTheme.id), data)
-      } else {
-        res = await apiClient.post(endpoints.themes.create, data)
-      }
-    
-      if (res.success) {
-        toast.success(tGlobal('settings.themes.themeSaved'))
-        draftTheme.value = null
-        const savedPairKey = isModuleScope.value ? (currentTheme.module_pair || selectedPairKey.value) : null
-        const savedId = res.data?.id || currentTheme.id
-        await loadThemes()
-        if (isModuleScope.value && savedPairKey) {
-          const savedPair = themes.value.find((p) => p.module_pair === savedPairKey)
-          if (savedPair) {
-            selectModulePair(savedPair, editingVariant.value)
-            if (savedPair.is_active) {
-              applyActivatedTheme(savedPair)
-            }
-          }
-          return
-        }
-        const savedTheme = themes.value.find((t) => t.id === savedId)
-          || themes.value.find((t) => t.name === data.name)
-        if (savedTheme) {
-          selectTheme(savedTheme)
-          if (savedTheme.is_active) {
-            applyActivatedTheme(savedTheme)
-          }
-        }
-      } else {
-        toast.error(res.message || tGlobal('settings.themes.saveError'))
-      }
-    } catch (e) {
-      toast.error(e.message || tGlobal('settings.themes.themeSaveError'))
-    } finally {
-      saving.value = false
-    }
-  }
-
-  const saveModulePair = async () => {
-    if (!isModuleScope.value || !selectedPairKey.value) {
-      return
-    }
-    if (!currentTheme.name.trim()) {
-      toast.error(tGlobal('settings.themes.nameRequired'))
-      return
-    }
-
-    saving.value = true
-    try {
-      persistCurrentVariantToPair()
-      const pair = themes.value.find((p) => p.module_pair === selectedPairKey.value)
-      if (!pair?.variants) {
-        toast.error(tGlobal('settings.themes.pairNotFound'))
-        return
-      }
-
-      for (const variantKey of ['light', 'dark']) {
-        const source = variantKey === editingVariant.value
-          ? snapshotTheme(currentTheme)
-          : snapshotTheme(pair.variants[variantKey] || createEmptyDraft(variantKey))
-        source.name = currentTheme.name
-        source.description = currentTheme.description
-        source.author = currentTheme.author
-        source.module_key = selectedScope.value
-        source.module_pair = selectedPairKey.value
-        source.base_theme = variantKey
-
-        const res = await persistVariantRecord(variantKey, source)
-        if (!res.success) {
-          toast.error(res.message || tGlobal('settings.themes.variantSaveError', { variant: variantKey }))
-          return
-        }
-        pair.variants[variantKey] = res.data
-      }
-
-      toast.success(tGlobal('settings.themes.pairSaved'))
-      const savedPairKey = selectedPairKey.value
-      await loadThemes()
-      const savedPair = themes.value.find((p) => p.module_pair === savedPairKey)
-      if (savedPair) {
-        selectModulePair(savedPair, editingVariant.value)
-        if (savedPair.is_active) {
-          applyActivatedTheme(savedPair)
-        }
-      }
-    } catch (e) {
-      toast.error(e.message || tGlobal('settings.themes.pairSaveError'))
-    } finally {
-      saving.value = false
-    }
   }
 
   // Стандарт сайта (site) или активация пары модуля
@@ -718,92 +546,9 @@ export function createThemeEditorActions(ctx) {
     }
   }
 
-  // Экспорт темы
-  const exportTheme = async () => {
-    if (!currentTheme.id || isDraftSelected.value) {
-      // Экспорт несохраненной темы
-      const data = {
-        name: currentTheme.name,
-        description: currentTheme.description,
-        author: normalizeThemeAuthorForSave(currentTheme.author),
-        base_theme: currentTheme.base_theme,
-        module_key: currentTheme.module_key,
-        colors: currentTheme.colors,
-        bootstrap_colors: currentTheme.bootstrap_colors,
-        module_tokens: currentTheme.module_tokens,
-        version: '1.1',
-        exported_at: new Date().toISOString()
-      }
-    
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${currentTheme.name || 'theme'}.json`
-      link.click()
-      URL.revokeObjectURL(url)
-      toast.success(tGlobal('settings.themes.exported'))
-      return
-    }
-  
-    try {
-      const res = await apiClient.downloadFile(endpoints.themes.export(currentTheme.id))
-      if (!res.success || !res.data) {
-        toast.error(res.message || tGlobal('settings.themes.exportError'))
-        return
-      }
-      const blob = res.data instanceof Blob ? res.data : new Blob([res.data], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${currentTheme.name || 'theme'}.json`
-      link.click()
-      URL.revokeObjectURL(url)
-      toast.success(tGlobal('settings.themes.exported'))
-    } catch {
-      toast.error(tGlobal('settings.themes.exportError'))
-    }
-  }
-
-  // Импорт темы
-  const importTheme = () => {
-    fileInput.value?.click()
-  }
-
-  const handleFileImport = async (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-  
-    try {
-      const uploadResult = await mediaApiClient.upload(
-        file,
-        buildMediaUploadOptions({
-          targetDir: 'imports/themes',
-          allowedTypes: ['json'],
-        }),
-      )
-
-      const res = await apiClient.post(endpoints.themes.import, {
-        file_path: uploadResult.path,
-      })
-    
-      if (res.success) {
-        toast.success(tGlobal('settings.themes.imported'))
-        await loadThemes()
-        selectTheme(res.data)
-      } else {
-        toast.error(res.message || tGlobal('settings.themes.importError'))
-      }
-    } catch (e) {
-      toast.error(e.message || tGlobal('settings.themes.importThemeError'))
-    }
-  
-    // Сброс input
-    event.target.value = ''
-  }
-
-
   return {
+    ...createThemeSaveActions(ctx),
+    ...createThemeFileActions(ctx),
     createNewTheme,
     discardModulePairDraft,
     discardDraft,
@@ -814,14 +559,9 @@ export function createThemeEditorActions(ctx) {
     moduleTokenEntries,
     getDefaultValue,
     resetToDefaults,
-    saveTheme,
-    saveModulePair,
     activateTheme,
     toggleThemeAvailable,
     duplicateTheme,
     deleteTheme,
-    exportTheme,
-    importTheme,
-    handleFileImport,
   }
 }

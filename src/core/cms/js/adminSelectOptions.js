@@ -42,12 +42,12 @@ export function mapRoleGroupSelectOptions(groups = [], { withParent = true } = {
   }))
 }
 
-function resolvePageTitle(page) {
+export function resolvePageTitle(page, fallback = page?.name) {
   const titleKey = (page?.title_key || page?.titleKey || '').trim()
   if (titleKey && teGlobal(titleKey)) {
     return tGlobal(titleKey)
   }
-  return (page?.title || page?.name || '').trim()
+  return (page?.title || fallback || '').trim()
 }
 
 export function formatPageOptionLabel(page) {

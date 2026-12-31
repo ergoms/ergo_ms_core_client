@@ -8,7 +8,7 @@
 import { apiClient } from '@/js/api/manager'
 import { endpoints } from '@/js/api/endpoints'
 import { normalizeLucideIconName, preloadMenuIconsFromData } from '@/config/icons-mapping.js'
-import { logError, logWarn } from '@/js/utils/logError.js'
+import { logWarn } from '@/js/utils/logError.js'
 import tokenService from '@/core/cms/js/tokenService.js'
 import {
   collectRemovedMenuRouteNames,
@@ -21,88 +21,67 @@ let menuCache = null
 let cacheTimestamp = null
 const CACHE_TTL = 5 * 60 * 1000 // 5 минут
 
-function persistMenuCache(data) {
-  menuCache = data
-  cacheTimestamp = Date.now()
+let menuRequest = null
+
+function emptyMenu() {
+  return { menu_items: [], separators: [] }
 }
 
-/**
- * Синхронно возвращает кеш меню из памяти (без обращения к сети).
- * @returns {Object|null}
- */
 export function peekCachedMenu() {
-  return menuCache && cacheTimestamp ? menuCache : null
+  return menuCache
 }
 
-/**
- * Проверяет, актуален ли in-memory кэш меню (без сетевого запроса).
- * @returns {boolean}
- */
 export function isMenuCacheFresh() {
-  if (!menuCache || !cacheTimestamp) {
-    return false
-  }
-  return Date.now() - cacheTimestamp < CACHE_TTL
+  return Boolean(menuCache && Date.now() - cacheTimestamp < CACHE_TTL)
 }
 
-/**
- * Получает меню для текущего пользователя
- * @param {boolean} forceRefresh - Принудительно обновить кеш
- * @returns {Promise<Object>} - Объект с menu_items и separators
- */
-export async function getUserMenu(forceRefresh = false) {
-  if (!tokenService.getAccess()) {
-    return menuCache || { menu_items: [], separators: [] }
+// Смена контекста или сброс кеша отменяет публикацию старого ответа, включая загрузку иконок.
+async function cacheMenu(source) {
+  const request = source.then(async data => {
+    await preloadMenuIconsFromData(data)
+    if (menuRequest !== request) return menuCache || emptyMenu()
+    menuCache = data
+    cacheTimestamp = Date.now()
+    return data
+  })
+  menuRequest = request
+  try {
+    return await request
+  } finally {
+    if (menuRequest === request) menuRequest = null
   }
+}
 
-  // Проверяем кеш
-  if (!forceRefresh && menuCache && cacheTimestamp) {
-    const now = Date.now()
-    if (now - cacheTimestamp < CACHE_TTL) {
-      return menuCache
-    }
-  }
+export async function getUserMenu(forceRefresh = false) {
+  if (!tokenService.getAccess()) return menuCache || emptyMenu()
+  if (!forceRefresh && isMenuCacheFresh()) return menuCache
 
   try {
-    const response = await apiClient.get(endpoints.cms.menu.userMenu)
-    
-    if (response.success) {
-      await preloadMenuIconsFromData(response.data)
-      persistMenuCache(response.data)
-      return response.data
-    }
-    
-    logError('Ошибка загрузки меню:', response.error)
-    return { menu_items: [], separators: [] }
+    if (!forceRefresh && menuRequest) return await menuRequest
+    return await cacheMenu(menuResponse(apiClient.get(endpoints.cms.menu.userMenu), 'Ошибка загрузки меню'))
   } catch (error) {
     logError('Ошибка загрузки меню:', error)
-    return { menu_items: [], separators: [] }
+    return emptyMenu()
   }
 }
 
-/**
- * Очищает кеш меню
- */
 export function clearMenuCache() {
+  menuRequest = null
   menuCache = null
   cacheTimestamp = null
 }
 
-/**
- * Прогревает кэш меню из session-bootstrap (без сетевого запроса).
- * @param {object} menuData - { menu_items, separators }
- */
+export function notifyMenuUpdated() {
+  clearMenuCache()
+  window.dispatchEvent(new CustomEvent('menu-updated'))
+}
+
 export async function applyMenuBootstrap(menuData) {
-  if (!menuData || typeof menuData !== 'object') {
-    return { menu_items: [], separators: [] }
-  }
-  const payload = {
+  if (!menuData || typeof menuData !== 'object') return emptyMenu()
+  return cacheMenu(Promise.resolve({
     menu_items: menuData.menu_items || [],
     separators: menuData.separators || [],
-  }
-  await preloadMenuIconsFromData(payload)
-  persistMenuCache(payload)
-  return menuCache
+  }))
 }
 
 /**
@@ -122,71 +101,27 @@ export function transformMenuData(menuData) {
  * @returns {Object} - Преобразованный элемент
  */
 function transformMenuItem(item) {
-  const transformed = {
+  const entry = {
     id: item.id,
+    catalog_key: item.catalog_key,
     routeName: item.route_name,
     name: item.name,
     title: item.name,
-    // Канон: строка Lucide PascalCase; рендер — LucideIcon в MenuItem/MenuGroup
     icon: normalizeLucideIconName(item.icon),
     order: item.order,
-    item_type: item.item_type // Сохраняем тип элемента
+    item_type: item.item_type,
   }
-
-  // Добавляем page для offcanvas элементов
   if (item.item_type === 'offcanvas' && item.page) {
-    transformed.page = item.page
-    transformed.isOffcanvas = true
+    entry.page = item.page
+    entry.isOffcanvas = true
   }
-
-  // Добавляем внешнюю ссылку
-  if (item.item_type === 'external' && item.external_url) {
-    transformed.externalUrl = item.external_url
+  if (item.item_type === 'external' && item.external_url) entry.externalUrl = item.external_url
+  for (const child of item.children || []) {
+    const key = child.children?.length ? 'children' : 'list'
+    entry[key] ??= []
+    entry[key].push(transformMenuItem(child))
   }
-
-  // Обрабатываем дочерние элементы - сохраняем исходный порядок из API
-  if (item.children && item.children.length > 0) {
-    // Сохраняем исходный порядок элементов из API
-    // Разделяем на children (группы) и list (простые элементы), но сохраняем порядок
-    const children = []
-    const list = []
-    
-    // Проходим по дочерним элементам в исходном порядке
-    item.children.forEach(child => {
-      // Вложенные группы — элементы, имеющие собственных детей
-      if (child.children && child.children.length > 0) {
-        children.push(transformMenuItem(child))
-      } else {
-        // Простые элементы - всё остальное (routes, offcanvas, external без детей)
-        const listItem = {
-          routeName: child.route_name,
-          name: child.name,
-          icon: normalizeLucideIconName(child.icon),
-          page: child.page,
-          isOffcanvas: child.item_type === 'offcanvas',
-          item_type: child.item_type, // Сохраняем тип элемента
-          order: child.order // Сохраняем order для правильной сортировки
-        }
-        
-        // Добавляем внешнюю ссылку для external элементов
-        if (child.item_type === 'external' && child.external_url) {
-          listItem.externalUrl = child.external_url
-        }
-        
-        list.push(listItem)
-      }
-    })
-    
-    if (children.length > 0) {
-      transformed.children = children
-    }
-    
-    if (list.length > 0) {
-      transformed.list = list
-    }
-  }
-
-  return transformed
+  return entry
 }
 
 function shouldHideMenuRouteWithoutSessionScope(routeName, resolveRouteMeta) {
@@ -218,8 +153,8 @@ function shouldHideMenuRouteWithoutSessionScope(routeName, resolveRouteMeta) {
   return false
 }
 
-function filterMenuListItem(item, resolveRouteMeta) {
-  if (item.routeName && collectRemovedMenuRouteNames().has(item.routeName)) {
+function filterMenuListItem(item, resolveRouteMeta, removed) {
+  if (removed.has(item.routeName)) {
     return null
   }
   if (shouldHideMenuRouteWithoutSessionScope(item.routeName, resolveRouteMeta)) {
@@ -228,33 +163,26 @@ function filterMenuListItem(item, resolveRouteMeta) {
   return item
 }
 
-function filterMenuSection(section, resolveRouteMeta, isRootLevel = false) {
+function filterMenuSection(section, resolveRouteMeta, removed) {
+  if (!section.list?.length && !section.children?.length) {
+    return filterMenuListItem(section, resolveRouteMeta, removed)
+  }
   const next = { ...section }
 
   if (Array.isArray(next.list)) {
     next.list = next.list
-      .map((item) => filterMenuListItem(item, resolveRouteMeta))
+      .map((item) => filterMenuListItem(item, resolveRouteMeta, removed))
       .filter(Boolean)
   }
 
   if (Array.isArray(next.children)) {
     next.children = next.children
-      .map((child) => filterMenuSection(child, resolveRouteMeta, false))
+      .map((child) => filterMenuSection(child, resolveRouteMeta, removed))
       .filter(Boolean)
   }
 
-  if (isRootLevel) {
-    return next
-  }
-
-  const hasList = (next.list?.length ?? 0) > 0
-  const hasChildren = (next.children?.length ?? 0) > 0
-
-  if (!hasList && !hasChildren) {
-    return null
-  }
-
-  return next
+  if (next.list?.length || next.children?.length) return next
+  return next.routeName ? filterMenuListItem(next, resolveRouteMeta, removed) : null
 }
 
 /**
@@ -267,8 +195,9 @@ export function filterMenuSectionsForSessionScope(sections, resolveRouteMeta) {
     return sections
   }
 
+  const removed = collectRemovedMenuRouteNames()
   return sections
-    .map((section) => filterMenuSection(section, resolveRouteMeta, true))
+    .map((section) => filterMenuSection(section, resolveRouteMeta, removed))
     .filter(Boolean)
 }
 
@@ -330,206 +259,62 @@ export function getSeparatorTextAt(index, separatorsConfig) {
   return null
 }
 
-// ======= Административные функции =======
-
-/**
- * Получает список всех элементов меню (для админов)
- * @param {Object} params - Параметры запроса
- * @returns {Promise<Array>}
- */
-export async function getMenuItems(params = {}) {
-  const queryParams = new URLSearchParams()
-  
-  if (params.parentId !== undefined) {
-    queryParams.append('parent_id', params.parentId)
-  }
-  if (params.includeInactive) {
-    queryParams.append('include_inactive', 'true')
-  }
-  
-  const url = `${endpoints.cms.menu.items}?${queryParams.toString()}`
-  const response = await apiClient.get(url)
-  
-  if (response.success) {
-    return response.data
-  }
-  
-  throw new Error(response.error || 'Ошибка загрузки элементов меню')
+async function menuResponse(request, fallback, invalidate = false) {
+  const response = await request
+  if (!response.success) throw new Error(response.error || response.message || fallback)
+  if (invalidate) clearMenuCache()
+  return response.data
 }
 
-/**
- * Создает новый элемент меню
- * @param {Object} data - Данные элемента
- * @returns {Promise<Object>}
- */
-export async function createMenuItem(data) {
-  const response = await apiClient.post(endpoints.cms.menu.items, data)
-  
-  if (response.success) {
-    clearMenuCache()
-    return response.data
-  }
-  
-  throw new Error(response.error || 'Ошибка создания элемента меню')
+export async function getMenuItems({ parentId, includeInactive } = {}) {
+  const query = new URLSearchParams()
+  if (parentId !== undefined) query.append('parent_id', parentId)
+  if (includeInactive) query.append('include_inactive', 'true')
+  return menuResponse(apiClient.get(`${endpoints.cms.menu.items}?${query}`), 'Ошибка загрузки элементов меню')
 }
 
-/**
- * Обновляет элемент меню
- * @param {number} id - ID элемента
- * @param {Object} data - Данные для обновления
- * @returns {Promise<Object>}
- */
-export async function updateMenuItem(id, data) {
-  const response = await apiClient.put(endpoints.cms.menu.itemDetail(id), data)
-  
-  if (response.success) {
-    clearMenuCache()
-    return response.data
-  }
-  
-  throw new Error(response.error || 'Ошибка обновления элемента меню')
+export function createMenuItem(data) {
+  return menuResponse(apiClient.post(endpoints.cms.menu.items, data), 'Ошибка создания элемента меню', true)
 }
 
-/**
- * Удаляет элемент меню
- * @param {number} id - ID элемента
- * @returns {Promise<void>}
- */
+export function updateMenuItem(id, data) {
+  return menuResponse(apiClient.put(endpoints.cms.menu.itemDetail(id), data), 'Ошибка обновления элемента меню', true)
+}
+
 export async function deleteMenuItem(id) {
-  const response = await apiClient.delete(endpoints.cms.menu.itemDetail(id))
-  
-  if (response.success) {
-    clearMenuCache()
-    return
-  }
-  
-  throw new Error(response.error || 'Ошибка удаления элемента меню')
+  await menuResponse(apiClient.delete(endpoints.cms.menu.itemDetail(id)), 'Ошибка удаления элемента меню', true)
 }
 
-/**
- * Изменяет порядок элементов меню
- * @param {Array} items - Массив {id, order}
- * @returns {Promise<void>}
- */
 export async function reorderMenuItems(items) {
-  const response = await apiClient.post(endpoints.cms.menu.reorder, { items })
-  
-  if (response.success) {
-    clearMenuCache()
-    return
-  }
-  
-  throw new Error(response.error || 'Ошибка изменения порядка')
+  await menuResponse(apiClient.post(endpoints.cms.menu.reorder, { items }), 'Ошибка изменения порядка', true)
 }
 
-/**
- * Получает список разделителей
- * @returns {Promise<Array>}
- */
-export async function getMenuSeparators() {
-  const response = await apiClient.get(endpoints.cms.menu.separators)
-  
-  if (response.success) {
-    return response.data
-  }
-  
-  throw new Error(response.error || 'Ошибка загрузки разделителей')
+export function getMenuSeparators() {
+  return menuResponse(apiClient.get(endpoints.cms.menu.separators), 'Ошибка загрузки разделителей')
 }
 
-/**
- * Создает разделитель
- * @param {Object} data - Данные разделителя
- * @returns {Promise<Object>}
- */
-export async function createMenuSeparator(data) {
-  const response = await apiClient.post(endpoints.cms.menu.separators, data)
-  
-  if (response.success) {
-    clearMenuCache()
-    return response.data
-  }
-  
-  throw new Error(response.error || 'Ошибка создания разделителя')
+export function createMenuSeparator(data) {
+  return menuResponse(apiClient.post(endpoints.cms.menu.separators, data), 'Ошибка создания разделителя', true)
 }
 
-/**
- * Обновляет разделитель
- * @param {number} id - ID разделителя
- * @param {Object} data - Данные для обновления
- * @returns {Promise<Object>}
- */
-export async function updateMenuSeparator(id, data) {
-  const response = await apiClient.put(endpoints.cms.menu.separatorDetail(id), data)
-  
-  if (response.success) {
-    clearMenuCache()
-    return response.data
-  }
-  
-  throw new Error(response.error || 'Ошибка обновления разделителя')
+export function updateMenuSeparator(id, data) {
+  return menuResponse(apiClient.put(endpoints.cms.menu.separatorDetail(id), data), 'Ошибка обновления разделителя', true)
 }
 
-/**
- * Удаляет разделитель
- * @param {number} id - ID разделителя
- * @returns {Promise<void>}
- */
 export async function deleteMenuSeparator(id) {
-  const response = await apiClient.delete(endpoints.cms.menu.separatorDetail(id))
-  
-  if (response.success) {
-    clearMenuCache()
-    return
-  }
-  
-  throw new Error(response.error || 'Ошибка удаления разделителя')
+  await menuResponse(apiClient.delete(endpoints.cms.menu.separatorDetail(id)), 'Ошибка удаления разделителя', true)
 }
 
-/**
- * Получает список доступных иконок
- * @returns {Promise<Array>}
- */
-export async function getAvailableIcons() {
-  const response = await apiClient.get(endpoints.cms.menu.availableIcons)
-  
-  if (response.success) {
-    return response.data
-  }
-  
-  throw new Error(response.error || 'Ошибка загрузки иконок')
+export function getAvailableIcons() {
+  return menuResponse(apiClient.get(endpoints.cms.menu.availableIcons), 'Ошибка загрузки иконок')
 }
 
-/**
- * Восстанавливает пункты меню из ядра и каталогов живых модулей (restore_menu)
- * @returns {Promise<Object>}
- */
-export async function restoreMenuFromMigrations() {
-  const response = await apiClient.post(endpoints.cms.menu.restore, {})
-
-  if (response.success) {
-    clearMenuCache()
-    return response.data
-  }
-
-  throw new Error(response.error || response.message || 'Ошибка восстановления меню')
+export function restoreMenuFromMigrations() {
+  return menuResponse(apiClient.post(endpoints.cms.menu.restore, {}), 'Ошибка восстановления меню', true)
 }
 
-/**
- * Откатывает восстановление меню по undo_token из ответа restore
- * @param {string} undoToken
- * @returns {Promise<Object>}
- */
-export async function undoRestoreMenu(undoToken) {
-  const response = await apiClient.post(endpoints.cms.menu.restoreUndo, {
-    undo_token: undoToken,
-  })
-
-  if (response.success) {
-    clearMenuCache()
-    return response.data
-  }
-
-  throw new Error(response.error || response.message || 'Ошибка отмены восстановления меню')
+export function undoRestoreMenu(undoToken) {
+  return menuResponse(apiClient.post(endpoints.cms.menu.restoreUndo, { undo_token: undoToken }), 'Ошибка отмены восстановления меню', true)
 }
 
 /**

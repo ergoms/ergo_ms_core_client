@@ -1,31 +1,25 @@
 <script setup>
-import { reactive, ref, computed, onMounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import { reactive, ref, computed, nextTick } from 'vue'
+import AuthField from '@/core/cms/adp/components/AuthField.vue'
+import AuthSubmitButton from '@/core/cms/adp/components/AuthSubmitButton.vue'
+import AuthLoginLink from '@/core/cms/adp/components/AuthLoginLink.vue'
 import AuthPageShell from '@/core/cms/adp/components/AuthPageShell.vue'
-import { sendConfirmationCode, fetchPasswordResetSettings } from '@/core/cms/adp/js/auth-index'
+import { sendConfirmationCode } from '@/core/cms/adp/js/auth-index'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { validateFieldValue, validateFieldWithRegex, emailRegex } from '@/js/validation'
-import { logError, sanitizeError } from '@/js/utils/logError.js'
-import { prefetchRouteByName } from '@/js/utils/prefetchRoute.js'
+import { sanitizeError } from '@/js/utils/logError.js'
+import { usePasswordResetSettings } from '@/core/cms/adp/js/usePasswordResetSettings.js'
+import { useAuthRedirect } from '@/core/cms/adp/js/useAuthRedirect.js'
 
-const router = useRouter()
 const { t } = useAppI18n()
 
-function prefetchLogin() {
-  prefetchRouteByName(router, 'Login')
-}
+const redirect = useAuthRedirect()
 
 const emailInputRef = ref(null)
 const isLoading = ref(false)
 const isSuccess = ref(false)
-const isBootstrapping = ref(true)
+const { ready, passwordResetDisabled } = usePasswordResetSettings()
 const emailTouched = ref(false)
-const passwordResetSettings = ref({
-  password_reset_enabled: false,
-  email_delivery_ready: false,
-  password_reset_available: false,
-})
-
 const form = reactive({
   email: '',
 })
@@ -33,10 +27,6 @@ const form = reactive({
 const errors = reactive({
   email: null,
 })
-
-const passwordResetDisabled = computed(
-  () => passwordResetSettings.value.password_reset_available !== true,
-)
 
 const pageTitle = computed(() => (
   passwordResetDisabled.value ? t('auth.forgot.titleDisabled') : t('auth.forgot.title')
@@ -50,13 +40,6 @@ const pageDescription = computed(() => {
     return t('auth.forgot.descriptionDisabled')
   }
   return t('auth.forgot.description')
-})
-
-const emailDescribedBy = computed(() => {
-  if (errors.email) {
-    return 'forgot-email-error'
-  }
-  return 'forgot-email-hint'
 })
 
 const isTechnicalErrorMessage = (message) => {
@@ -130,15 +113,8 @@ const onEmailBlur = () => {
   validateEmailField({ requireValue: Boolean(form.email.trim()) })
 }
 
-onMounted(async () => {
-  try {
-    passwordResetSettings.value = await fetchPasswordResetSettings()
-  } finally {
-    isBootstrapping.value = false
-  }
-})
-
 const submitForm = async () => {
+  if (isLoading.value || isSuccess.value) return
   if (passwordResetDisabled.value || !validateForm()) {
     await focusEmailField()
     return
@@ -152,12 +128,7 @@ const submitForm = async () => {
 
     if (result.success) {
       isSuccess.value = true
-      setTimeout(() => {
-        router.push({
-          name: 'ResetPassword',
-          query: { email: form.email },
-        })
-      }, 2000)
+      redirect({ name: 'ResetPassword', query: { email: form.email } })
     } else {
       const apiErrors = result.errors
       if (apiErrors?.email) {
@@ -201,139 +172,46 @@ const submitForm = async () => {
     isLoading.value = false
   }
 }
-
-const goToLogin = () => {
-  router.push({ name: 'Login' })
-}
 </script>
 
 <template>
-  <AuthPageShell>
-    <div v-if="isBootstrapping" class="text-center py-4">
-      <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">{{ t('common.loading') }}</span>
+  <AuthPageShell :loading="!ready" :title="pageTitle" :description="pageDescription" :reset-disabled="passwordResetDisabled">
+    <div v-if="isSuccess" class="text-center">
+      <div class="alert alert-success auth-page__alert" role="alert">
+        <i class="bi bi-check-circle-fill me-2" aria-hidden="true"></i>
+        {{ t('auth.forgot.codeSentTo') }} <strong>{{ form.email }}</strong>
       </div>
+      <p class="text-muted mb-3">{{ t('auth.forgot.checkInbox') }}</p>
+      <AuthLoginLink class="btn btn-outline-primary" />
     </div>
-
-    <template v-else>
-      <div class="auth-page__header">
-        <h1 class="auth-page__title">{{ pageTitle }}</h1>
-        <p class="auth-page__description">{{ pageDescription }}</p>
+    <form v-else @submit.prevent="submitForm" novalidate :aria-busy="isLoading">
+      <AuthField
+        id="forgot-email"
+        ref="emailInputRef"
+        v-model="form.email"
+        type="email"
+        icon="bi-envelope"
+        autocomplete="email"
+        inputmode="email"
+        spellcheck="false"
+        placeholder="email@example.com"
+        :label="t('auth.login.email')"
+        :error="errors.email"
+        :hint="t('auth.forgot.emailHint')"
+        :disabled="isLoading"
+        @input="onEmailInput"
+        @blur="onEmailBlur"
+      />
+      <AuthSubmitButton
+        class="py-3"
+        icon="bi-envelope-arrow-up"
+        :loading="isLoading"
+        :loading-label="t('auth.forgot.sending')"
+        :label="t('auth.forgot.sendCode')"
+      />
+      <div class="text-center">
+        <AuthLoginLink class="auth-page__back-link text-decoration-none text-muted" />
       </div>
-
-      <div v-if="passwordResetDisabled" class="text-center">
-        <div class="alert alert-warning auth-page__alert" role="alert">
-          <i class="bi bi-info-circle-fill me-2" aria-hidden="true"></i>
-          {{ t('auth.forgot.contactAdmin') }}
-        </div>
-        <button
-          type="button"
-          class="btn btn-outline-primary"
-          @mouseenter="prefetchLogin"
-          @focus="prefetchLogin"
-          @click="goToLogin"
-        >
-          <i class="bi bi-arrow-left me-2" aria-hidden="true"></i>
-          {{ t('auth.forgot.backToLogin') }}
-        </button>
-      </div>
-
-      <div v-else-if="isSuccess" class="text-center">
-        <div class="alert alert-success auth-page__alert" role="alert">
-          <i class="bi bi-check-circle-fill me-2" aria-hidden="true"></i>
-          {{ t('auth.forgot.codeSentTo') }} <strong>{{ form.email }}</strong>
-        </div>
-
-        <p class="text-muted mb-3">
-          {{ t('auth.forgot.checkInbox') }}
-        </p>
-
-        <button
-          type="button"
-          class="btn btn-outline-primary"
-          @mouseenter="prefetchLogin"
-          @focus="prefetchLogin"
-          @click="goToLogin"
-        >
-          <i class="bi bi-arrow-left me-2" aria-hidden="true"></i>
-          {{ t('auth.forgot.backToLogin') }}
-        </button>
-      </div>
-
-      <form
-        v-else
-        @submit.prevent="submitForm"
-        novalidate
-        :aria-busy="isLoading ? 'true' : 'false'"
-      >
-        <div class="mb-3" v-auto-animate>
-          <div class="form-floating">
-            <input
-              ref="emailInputRef"
-              type="email"
-              id="forgot-email"
-              class="form-control"
-              :class="{ 'is-invalid': errors.email }"
-              v-model="form.email"
-              placeholder="email@example.com"
-              :disabled="isLoading"
-              autocomplete="email"
-              inputmode="email"
-              spellcheck="false"
-              :aria-invalid="errors.email ? 'true' : 'false'"
-              :aria-describedby="emailDescribedBy"
-              @input="onEmailInput"
-              @blur="onEmailBlur"
-            />
-            <label for="forgot-email">
-              <i class="bi bi-envelope me-2" aria-hidden="true"></i>{{ t('auth.login.email') }}
-            </label>
-          </div>
-          <div
-            v-if="errors.email"
-            id="forgot-email-error"
-            class="invalid-feedback d-block"
-            role="alert"
-          >
-            {{ errors.email }}
-          </div>
-          <div
-            v-else
-            id="forgot-email-hint"
-            class="form-text auth-page__field-hint"
-          >
-            {{ t('auth.forgot.emailHint') }}
-          </div>
-        </div>
-
-        <button
-          type="submit"
-          class="btn btn-primary w-100 py-3 mb-3"
-          :disabled="isLoading"
-          :aria-busy="isLoading ? 'true' : 'false'"
-        >
-          <span
-            v-if="isLoading"
-            class="spinner-border spinner-border-sm me-2"
-            role="status"
-            aria-hidden="true"
-          ></span>
-          <i v-else class="bi bi-envelope-arrow-up me-2" aria-hidden="true"></i>
-          {{ isLoading ? t('auth.forgot.sending') : t('auth.forgot.sendCode') }}
-        </button>
-
-        <div class="text-center">
-          <RouterLink
-            :to="{ name: 'Login' }"
-            class="auth-page__back-link text-decoration-none text-muted"
-            @mouseenter="prefetchLogin"
-            @focusin="prefetchLogin"
-          >
-            <i class="bi bi-arrow-left me-2" aria-hidden="true"></i>
-            {{ t('auth.forgot.backToLogin') }}
-          </RouterLink>
-        </div>
-      </form>
-    </template>
+    </form>
   </AuthPageShell>
 </template>

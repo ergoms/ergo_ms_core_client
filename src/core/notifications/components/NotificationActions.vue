@@ -6,6 +6,7 @@ import { logError } from '@/js/utils/logError.js'
 import { executeNotificationAction } from '@/core/notifications/js/useNotificationsInbox.js'
 
 const props = defineProps({
+  pending: { type: Boolean, required: true },
   notification: {
     type: Object,
     required: true,
@@ -18,10 +19,6 @@ const toast = useToast()
 
 function btnClass(style) {
   return ['primary', 'danger'].includes(style) ? 'ui-btn--' + style : 'ui-btn--secondary'
-}
-
-function hasPendingActions(item) {
-  return item?.actions_state === 'pending' && Array.isArray(item?.actions) && item.actions.length > 0
 }
 
 function resolvedLabel(item) {
@@ -54,7 +51,7 @@ async function runAction(actionId) {
 </script>
 
 <template>
-  <div v-if="hasPendingActions(notification)" class="notification-actions" @click.stop>
+  <div v-if="pending" class="notification-actions" @click.stop>
     <button v-for="action in notification.actions" :key="action.id" type="button" class="ui-btn" :class="btnClass(action.style)" :disabled="Boolean(executingId)" @click="runAction(action.id)">
       <span v-if="executingId === action.id" class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"/>
       <span>{{ executingId === action.id ? t('common.loading') : action.label }}</span>

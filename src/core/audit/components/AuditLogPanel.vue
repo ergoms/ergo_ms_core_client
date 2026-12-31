@@ -1,11 +1,11 @@
 <script setup>
 import { onMounted, computed, watch, defineAsyncComponent } from 'vue'
-import { Download, RefreshCw, Eye } from '@lucide/vue'
+import { Download, Eye } from '@lucide/vue'
 import { formatDateTime } from '@/js/utils/timeUtils.js'
 import DataTable from '@/components/DataTable.vue'
 import LoadingContentArea from '@/components/LoadingContentArea.vue'
-import SearchInput from '@/components/SearchInput.vue'
-import FilterMenu from '@/components/FilterMenu.vue'
+import IconActionButton from '@/components/IconActionButton.vue'
+import LogToolbar from '@/components/LogToolbar.vue'
 import HoverTooltip from '@/components/HoverTooltip.vue'
 import LucideIcon from '@/components/LucideIcon.vue'
 import AuditActorCell from '@/core/cms/adp/admin/AuditLogComponents/AuditActorCell.vue'
@@ -67,6 +67,7 @@ const {
   currentPage,
   auditFilters,
   auditFilterFields,
+  auditFiltersTooltip,
   selectedEvent,
   showDetailsModal,
   severityMeta,
@@ -106,62 +107,22 @@ const displayColumns = computed(() => {
 
 <template>
   <div class="audit-log-panel" :class="{ 'audit-log-panel--embedded': embedded }">
-    <div class="audit-toolbar">
-      <SearchInput
-        :id="searchInputId"
-        :model-value="searchQuery"
-        layout="grow"
-        :placeholder="t('admin.audit.searchPlaceholder')"
-        :show-icon="true"
-        background="primary"
-        focus-border="primary"
-        class="audit-search-input"
-        @update:model-value="handleSearchQuery"
-      />
-
-      <div class="audit-filter-menu-wrap">
-        <FilterMenu
-          v-model="auditFilters"
-          :fields="auditFilterFields"
-          :trigger-label="t('admin.audit.filters')"
-          apply-on-change
-          class="audit-filter-menu"
-        />
-      </div>
-
-      <div class="audit-toolbar__actions">
-        <HoverTooltip :text="t('admin.audit.refresh')">
-          <span class="audit-toolbar-icon-wrap">
-            <button
-              type="button"
-              class="btn audit-toolbar-icon-btn"
-              :aria-label="t('admin.audit.refresh')"
-              :disabled="isLoading"
-              @click="refreshEvents"
-            >
-              <RefreshCw
-                :size="20"
-                class="audit-refresh-icon"
-                :class="{ 'audit-refresh-icon--spinning': isRefreshing }"
-                aria-hidden="true"
-              />
-            </button>
-          </span>
-        </HoverTooltip>
-        <HoverTooltip :text="t('admin.audit.exportCsv')">
-          <span class="audit-toolbar-icon-wrap">
-            <button
-              type="button"
-              class="btn audit-toolbar-icon-btn"
-              :aria-label="t('admin.audit.exportCsv')"
-              @click="exportCsv"
-            >
-              <Download :size="20" aria-hidden="true" />
-            </button>
-          </span>
-        </HoverTooltip>
-      </div>
-    </div>
+    <LogToolbar
+      v-model:filters="auditFilters"
+      :search-id="searchInputId"
+      :query="searchQuery"
+      :placeholder="t('admin.audit.searchPlaceholder')"
+      :filter-fields="auditFilterFields"
+      :filter-label="t('admin.audit.filters')"
+      :filter-tooltip="auditFiltersTooltip"
+      :refresh-label="t('admin.audit.refresh')"
+      :loading="isLoading"
+      :refreshing="isRefreshing"
+      @search="handleSearchQuery"
+      @refresh="refreshEvents"
+    >
+      <IconActionButton :icon="Download" :icon-size="20" :text="t('admin.audit.exportCsv')" @click="exportCsv" />
+    </LogToolbar>
 
     <LoadingContentArea :loading="isLoading">
       <DataTable
@@ -225,17 +186,15 @@ const displayColumns = computed(() => {
         </template>
 
         <template #cell-actions="{ item }">
-          <div class="actions-cell">
-            <button
+          <div class="d-flex justify-content-end">
+            <IconActionButton
               v-if="hasDetails(item)"
-              type="button"
-              class="btn-action"
-              :title="t('admin.audit.detailsShort')"
-              :aria-label="t('admin.audit.detailsShort')"
-              @click.stop="openDetails(item)"
-            >
-              <Eye :size="15" />
-            </button>
+              :icon="Eye"
+              :icon-size="15"
+              size="sm"
+              :text="t('admin.audit.detailsShort')"
+              @click="openDetails(item)"
+            />
           </div>
         </template>
       </DataTable>
@@ -262,111 +221,8 @@ const displayColumns = computed(() => {
   gap: 0;
 }
 
-.audit-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: nowrap;
-  width: 100%;
-  margin-bottom: 1rem;
-  overflow: visible;
-
-  @media (width < $ui-bp-md) {
-    flex-wrap: wrap;
-  }
-}
-
-.audit-log-panel--embedded .audit-toolbar {
+.audit-log-panel--embedded .log-toolbar {
   margin-bottom: 24px;
-}
-
-.audit-search-input {
-  flex: 1 1 0;
-  width: auto !important;
-  min-width: 0;
-  max-width: none;
-
-  --search-input-height: 38px;
-  --search-input-font-size: 0.875rem;
-}
-
-.audit-filter-menu-wrap {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-
-  :deep(.filter-menu) {
-    width: 100%;
-    min-width: 0;
-  }
-
-  @media (width < $ui-bp-md) {
-    flex: 1 1 auto;
-  }
-}
-
-.audit-filter-menu {
-  width: auto;
-  min-width: 0;
-
-  --filter-menu-trigger-font-size: 0.875rem;
-  --select-box-font-size: 0.875rem;
-  --select-box-trigger-min-height: 38px;
-
-  :deep(.filter-menu__trigger) {
-    min-height: 38px;
-    height: 38px;
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-}
-
-.audit-toolbar__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-  flex-shrink: 0;
-  margin-left: auto;
-  position: relative;
-  z-index: 1;
-
-  :deep(.hover-tooltip) {
-    flex: 0 0 auto;
-  }
-
-  @media (width < $ui-bp-md) {
-    margin-left: 0;
-  }
-}
-
-.audit-toolbar-icon-wrap {
-  display: inline-flex;
-}
-
-.audit-toolbar-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background-color: var(--color-primary-background, var(--bs-body-bg));
-  color: var(--color-primary-text);
-  flex-shrink: 0;
-
-  &:hover:not(:disabled) {
-    background-color: var(--color-hover-background);
-    border-color: var(--color-accent);
-    color: var(--color-accent);
-  }
-
-  &:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
 }
 
 .audit-log-panel--embedded {
@@ -391,25 +247,6 @@ const displayColumns = computed(() => {
 
   :deep(tr.table-row-click:hover) {
     background-color: var(--color-hover-background);
-  }
-}
-
-.audit-refresh-icon {
-  flex-shrink: 0;
-
-  &--spinning {
-    animation: audit-refresh-spin 0.8s linear infinite;
-    @include ui-reduced-motion;
-  }
-}
-
-@keyframes audit-refresh-spin {
-  from {
-    transform: rotate(0deg);
-  }
-
-  to {
-    transform: rotate(360deg);
   }
 }
 
@@ -463,30 +300,6 @@ const displayColumns = computed(() => {
     color: var(--color-secondary-text);
     font-size: 0.75rem;
     line-height: 1.2;
-  }
-}
-
-.actions-cell {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.btn-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.375rem;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  color: var(--color-secondary-text);
-
-  &:hover:not(:disabled) {
-    background-color: var(--color-hover-background);
-    color: var(--color-primary-text);
   }
 }
 

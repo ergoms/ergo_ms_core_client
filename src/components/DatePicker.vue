@@ -1,68 +1,21 @@
-<template>
-  <div ref="rootRef" class="date-picker" :class="{ 'date-picker--invalid': invalid }">
-    <VueDatePicker :model-value="pickerDate" :text-input="textInputConfig" :month-picker="monthPicker" :year-range="yearRange" :prevent-min-max-navigation="Boolean(minDateParsed || maxDateParsed)" :locale="pickerLocale" :formats="pickerFormats" :input-attrs="inputAttrs" :placeholder="resolvedPlaceholder" :time-config="timeConfig" auto-apply six-weeks :teleport="true" :dark="isDark" :floating="floatingConfig" :config="pickerConfig" :min-date="minDateParsed" :max-date="maxDateParsed" :disabled="disabled" @update:model-value="onPickerUpdate">
-      <template #input-icon>
-        <span class="date-picker__glyph">
-          <LucideIcon name="Calendar" :size="ICON_SIZE" aria-hidden="true" />
-        </span>
-      </template>
-      <template #clear-icon="{ clear }">
-        <HoverTooltip :text="t('components.datePicker.clear')">
-          <button type="button" class="date-picker__glyph" :aria-label="t('components.datePicker.clear')" @click.stop="clear">
-            <LucideIcon name="X" :size="ICON_SIZE" aria-hidden="true" />
-          </button>
-        </HoverTooltip>
-      </template>
-    </VueDatePicker>
-  </div>
-</template>
-
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { parse } from 'date-fns/parse'
 import { enUS } from 'date-fns/locale/en-US'
 import { fr } from 'date-fns/locale/fr'
 import { ru } from 'date-fns/locale/ru'
-import { VueDatePicker } from '@vuepic/vue-datepicker'
-import '@vuepic/vue-datepicker/dist/main.css'
-import HoverTooltip from '@/components/HoverTooltip.vue'
-import LucideIcon from '@/components/LucideIcon.vue'
+import PickerField from './PickerField.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { useThemeMode } from '@/composables/useThemeMode.js'
 import { advanceCaretToNextDateSection, applyDigitToDateInput, applyPastedDigitsToDateInput, formatDateDigits, normalizeDateInputMask, } from '@/js/utils/dateInputMask.js'
 import { parseNamedDatePaste } from '@/js/utils/parseNamedDatePaste.js'
 import { toISODate, toISODateTime } from '@/js/utils/timeUtils.js'
 
 const DATE_CHARS_PATTERN = /[^\d.]/
 const DATETIME_CHARS_PATTERN = /[^\d.:\s]/
-const DATE_ALLOWED_KEYS = new Set([
-  'Backspace',
-  'Delete',
-  'ArrowLeft',
-  'ArrowRight',
-  'ArrowUp',
-  'ArrowDown',
-  'Tab',
-  'Enter',
-  'Home',
-  'End',
-])
 
 const DATE_FNS_LOCALES = { ru, en: enUS, fr }
-const ICON_SIZE = 16
 const YEAR_MIN = 1900
 const YEAR_MAX = 2100
-
-const pickerConfig = {
-  allowPreventDefault: true,
-}
-
-const floatingConfig = {
-  placement: 'bottom-start',
-  offset: 4,
-}
-
-const rootRef = ref(null)
 
 const props = defineProps({
   modelValue: {
@@ -120,7 +73,6 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const { t, getLocale } = useAppI18n()
-const { isDark } = useThemeMode()
 
 const pickerLocale = computed(() => DATE_FNS_LOCALES[getLocale()] || ru)
 const is12Hour = computed(() => props.enableTime && props.timeFormat === '12' && !props.monthPicker)
@@ -190,12 +142,6 @@ const timeConfig = computed(() => ({
 const pickerDate = computed(() => (
   props.monthPicker ? parseModelToMonth(props.modelValue) : parseModelToDate(props.modelValue)
 ))
-
-const inputAttrs = computed(() => ({
-  inputmode: props.monthPicker || is12Hour.value || !useDigitMask.value ? 'text' : 'numeric',
-  autocomplete: 'off',
-  ...(props.id ? { id: props.id } : {}),
-}))
 
 function parseYearMonthKey(value) {
   if (typeof value !== 'string') return null
@@ -270,55 +216,30 @@ function onPickerUpdate(value) {
   emit('update:modelValue', props.enableTime ? toISODateTime(value) : toISODate(value))
 }
 
-function isDateInputTarget(target) {
-  return target instanceof HTMLInputElement && (
-    target.classList.contains('dp__input') || target.classList.contains('dp--input')
-  )
-}
-
 function isNumericDateInputValue(value) {
   return !/[^\d.:,\s]/.test(String(value ?? ''))
 }
 
-function applyMaskDigit(input, digit) {
-  applyDigitToDateInput(input, digit, props.enableTime, useShortYearMask.value)
-}
-
 function onKeydown(event) {
-  if (!useDigitMask.value) return
-  if (!isDateInputTarget(event.target)) return
-  if (event.ctrlKey || event.metaKey || event.altKey) return
-
   const input = event.target
-
-  if (!isNumericDateInputValue(input.value) && input.value) {
-    if (/^\d$/.test(event.key)) {
-      event.preventDefault()
-      input.value = ''
-      applyMaskDigit(input, event.key)
-    }
-    return
-  }
 
   if (/^\d$/.test(event.key)) {
     event.preventDefault()
-    applyMaskDigit(input, event.key)
+    if (!isNumericDateInputValue(input.value)) input.value = ''
+    applyDigitToDateInput(input, event.key, props.enableTime, useShortYearMask.value)
     return
   }
-
+  if (!isNumericDateInputValue(input.value)) return
   if (event.key === '.' || (props.enableTime && (event.key === ':' || event.key === ' '))) {
     event.preventDefault()
     advanceCaretToNextDateSection(input, props.enableTime, useShortYearMask.value)
     return
   }
 
-  if (DATE_ALLOWED_KEYS.has(event.key)) return
   event.preventDefault()
 }
 
 function onInput(event) {
-  if (!useDigitMask.value) return
-  if (!isDateInputTarget(event.target)) return
   if (!isNumericDateInputValue(event.target.value)) return
   const input = event.target
   if (normalizeDateInputMask(input, props.enableTime, useShortYearMask.value)) {
@@ -341,8 +262,6 @@ function applyNamedDatePaste(input, parsed) {
 }
 
 function onPaste(event) {
-  if (!useDigitMask.value) return
-  if (!isDateInputTarget(event.target)) return
   const pasted = event.clipboardData?.getData('text') ?? ''
   const named = parseNamedDatePaste(pasted)
   if (named?.day) {
@@ -362,194 +281,20 @@ function onPaste(event) {
   applyPastedDigitsToDateInput(event.target, pasted, props.enableTime, useShortYearMask.value)
 }
 
-function isPickerOverlay(target) {
-  return target instanceof Element && Boolean(target.closest('.dp__menu, .dp--menu, .dp__overlay'))
-}
-
-function onFocusIn(event) {
-  if (isDateInputTarget(event.target)) isInputFocused.value = true
-}
-
-function onFocusOut(event) {
-  if (isPickerOverlay(event.relatedTarget)) return
-  if (rootRef.value?.contains(event.relatedTarget)) return
-  isInputFocused.value = false
-}
-
-onMounted(() => {
-  const el = rootRef.value
-  if (!el) return
-  el.addEventListener('keydown', onKeydown)
-  el.addEventListener('input', onInput)
-  el.addEventListener('paste', onPaste)
-  el.addEventListener('focusin', onFocusIn)
-  el.addEventListener('focusout', onFocusOut)
-})
-
-onBeforeUnmount(() => {
-  const el = rootRef.value
-  if (!el) return
-  el.removeEventListener('keydown', onKeydown)
-  el.removeEventListener('input', onInput)
-  el.removeEventListener('paste', onPaste)
-  el.removeEventListener('focusin', onFocusIn)
-  el.removeEventListener('focusout', onFocusOut)
-})
+const pickerOptions = computed(() => ({
+  modelValue: pickerDate.value, textInput: textInputConfig.value,
+  monthPicker: props.monthPicker, yearRange: yearRange.value, sixWeeks: true,
+  minDate: minDateParsed.value, maxDate: maxDateParsed.value,
+  preventMinMaxNavigation: Boolean(minDateParsed.value || maxDateParsed.value),
+  locale: pickerLocale.value, formats: pickerFormats.value, timeConfig: timeConfig.value,
+}))
 </script>
 
-<style scoped lang="scss">
-@import '@/scss/vue-datepicker-theme';
-
-.date-picker {
-  --date-picker-icon-gap: 0.75rem;
-  --date-picker-icon-size: 1rem;
-  --date-picker-pad-inline: calc(
-    var(--date-picker-icon-gap) + var(--date-picker-icon-size) + var(--date-picker-icon-gap)
-  );
-  /* Цифры даты начинаются правее края кегля, иконка стоит от внешней границы.
-     Без этой поправки зазор до даты выглядит шире, чем зазор от левого края до календаря. */
-  --date-picker-pad-start: calc(var(--date-picker-pad-inline) - 0.375rem);
-  /* Стрелка SelectBox — 1.125em и стоит внутри рамки. Крестик 1rem позиционируется
-     от внешней границы, поэтому без этих 2px его штрих ближе к краю поля. */
-  --date-picker-clear-inset: calc(var(--date-picker-icon-gap) + 2px);
-  --date-picker-pad-end: calc(
-    var(--date-picker-clear-inset) + var(--date-picker-icon-size) + var(--date-picker-icon-gap)
-  );
-
-  width: 100%;
-
-  @include vue-datepicker-theme;
-
-  :deep(.dp__input),
-  :deep(.dp--input) {
-    box-sizing: border-box;
-    height: 38px;
-    min-height: 38px;
-    padding-block: 0.375rem;
-    padding-inline: var(--date-picker-pad-start) var(--date-picker-pad-end);
-    font-size: 1rem;
-    line-height: 1.5;
-    background: var(--color-primary-background);
-    color: var(--color-primary-text);
-    border: 1px solid var(--color-border);
-    border-radius: var(--bs-border-radius, 0.5rem);
-    box-shadow: none;
-
-    &:hover {
-      border-color: var(--color-border);
-    }
-
-    &:focus,
-    &:focus-visible,
-    &.dp__input_focus,
-    &.dp--input-focus {
-      outline: none;
-      background: var(--color-primary-background);
-      border-color: var(--ui-accent, var(--color-accent, var(--bs-primary)));
-      box-shadow: none;
-    }
-
-    &::placeholder {
-      color: var(--color-secondary-text);
-      opacity: 0.75;
-    }
-  }
-
-  :deep(.dp__input_icon_pad),
-  :deep(.dp--input-icon-pad) {
-    padding-left: var(--date-picker-pad-start);
-    padding-right: var(--date-picker-pad-end);
-    padding-inline-start: var(--date-picker-pad-start);
-    padding-inline-end: var(--date-picker-pad-end);
-  }
-
-  :deep(.dp__input_icon),
-  :deep(.dp--input-icon),
-  :deep(.dp--clear-btn) {
-    position: absolute;
-    top: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--date-picker-icon-size);
-    height: var(--date-picker-icon-size);
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-    transform: translateY(-50%);
-    color: var(--color-secondary-text);
-    cursor: pointer;
-    transition: color 0.15s ease;
-
-    &:hover {
-      color: var(--color-accent, var(--bs-primary));
-    }
-  }
-
-  :deep(.dp__input_icon),
-  :deep(.dp--input-icon) {
-    left: var(--date-picker-icon-gap);
-    right: auto;
-    inset-inline-start: var(--date-picker-icon-gap);
-    inset-inline-end: auto;
-    /* Кольца календаря торчат над прямоугольником, из-за этого глиф выглядит выше цифр. */
-    transform: translateY(calc(-50% + 1px));
-  }
-
-  :deep(.dp--clear-btn) {
-    left: auto;
-    right: var(--date-picker-clear-inset);
-    inset-inline-start: auto;
-    inset-inline-end: var(--date-picker-clear-inset);
-  }
-
-  :deep(.dp--clear-btn:focus-visible) {
-    outline: 2px solid var(--color-primary-text);
-    outline-offset: 1px;
-  }
-}
-
-:deep(.hover-tooltip) {
-  display: inline-flex;
-  width: 1rem;
-  height: 1rem;
-}
-
-.date-picker__glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1rem;
-  height: 1rem;
-  line-height: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-
-  :deep(svg) {
-    display: block;
-    width: 1rem;
-    height: 1rem;
-  }
-}
-
-.date-picker--invalid :deep(.dp__input),
-.date-picker--invalid :deep(.dp--input) {
-  border-color: var(--bs-form-invalid-border-color, var(--bs-danger, #dc3545));
-}
-</style>
-
-<style lang="scss">
-@import '@/scss/vue-datepicker-theme';
-
-@include vue-datepicker-overlay-theme;
-
-.dp__menu,
-.dp__menu_inner,
-.dp--menu {
-  max-height: none !important;
-  overflow: visible !important;
-}
-</style>
+<template>
+  <PickerField
+    :id="id" :disabled="disabled" :invalid="invalid" :placeholder="resolvedPlaceholder"
+    :clear-label="t('components.datePicker.clear')" :picker-options="pickerOptions"
+    :input-mode="useDigitMask ? 'numeric' : 'text'" @focus-change="isInputFocused = $event"
+    @select="onPickerUpdate" @mask-key="onKeydown" @mask-paste="onPaste" @mask-input="onInput"
+  />
+</template>

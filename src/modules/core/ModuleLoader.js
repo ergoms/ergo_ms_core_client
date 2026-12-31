@@ -42,7 +42,8 @@ let sharedGlobsPromise = null
 
 export function ensureSharedGlobs() {
   if (!sharedGlobsPromise) {
-    sharedGlobsPromise = import('./sharedGlobs.generated.js').then((generatedGlobs) => {
+    // В сборке remote этот путь подменяется заглушкой, чтобы не включать все страницы оболочки.
+    sharedGlobsPromise = import('@/modules/core/sharedGlobs.generated.js').then((generatedGlobs) => {
       sharedGlobs.coreRoutes = generatedGlobs.coreRoutes
       sharedGlobs.coreEndpoints = generatedGlobs.coreEndpoints
       sharedGlobs.corePermissionRules = generatedGlobs.corePermissionRules

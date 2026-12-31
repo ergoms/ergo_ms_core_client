@@ -5,6 +5,7 @@ import { useAppI18n } from '@/i18n/useAppI18n.js'
 
 const props = defineProps({
   device: { type: Object, required: true },
+  disabled: { type: Boolean, default: false },
   revoking: { type: Boolean, default: false },
 })
 
@@ -58,7 +59,7 @@ const ipAddressDisplay = computed(() => {
       <button
         type="button"
         class="ui-btn ui-btn--secondary"
-        :disabled="revoking || !canRevoke"
+        :disabled="disabled || revoking || !canRevoke"
         :title="canRevoke ? t('settings.security.revokeTitle') : t('settings.security.cannotRevokeTitle')"
         @click="$emit('revoke', device.id)"
       >

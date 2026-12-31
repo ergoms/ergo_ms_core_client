@@ -183,6 +183,8 @@ export function createThemeEditorCatalog(ctx) {
     pair.variants[editingVariant.value] = {
       ...existing,
       ...snapshot,
+      // Если вторая запись не сохранилась, повторяем первую через PUT по уже полученному id.
+      id: existing.id ?? snapshot.id,
       base_theme: editingVariant.value,
     }
     pair.name = currentTheme.name || pair.name

@@ -80,7 +80,6 @@
 <script setup>
 import { computed, defineAsyncComponent, ref, watch, nextTick, onBeforeUnmount, useId } from 'vue'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
-import UserAvatar from '@/components/UserAvatar.vue'
 import HoverTooltip from '@/components/HoverTooltip.vue'
 import SearchInput from '@/components/SearchInput.vue'
 import SelectOptionMark from '@/components/SelectOptionMark.vue'
@@ -88,6 +87,7 @@ import { fieldOptions, filterOptionsView, isEmptySelection, nextOptionIndex, sel
 import { useFilterMenuFlyout } from '@/composables/useFilterMenuFlyout.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 
+const UserAvatar = defineAsyncComponent(() => import('@/components/UserAvatar.vue'))
 const DatePicker = defineAsyncComponent(() => import('@/components/DatePicker.vue'))
 const { t } = useAppI18n()
 

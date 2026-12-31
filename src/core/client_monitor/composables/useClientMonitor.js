@@ -1,13 +1,7 @@
 import { buildFilterTooltip } from '@/js/utils/filterTooltip.js'
-import { useServerPage } from '@/composables/useServerSearchList.js'
+import { useLogList, useLogDetails } from '@/composables/useLogList.js'
 import { ref, computed } from 'vue'
-import {
-  useRouteQueryState,
-  filtersObjectFromState,
-  filtersObjectToPatch,
-} from '@/composables/useRouteQueryState.js'
 import { apiClient } from '@/js/api/manager.js'
-import { logError } from '@/js/utils/logError.js'
 import { useToast } from '@/js/utils/toast.js'
 import { copyTextToClipboard } from '@/js/utils/clipboard.js'
 import { tGlobal } from '@/i18n/index.js'
@@ -61,12 +55,8 @@ export function useClientMonitor(options = {}) {
   const toast = useToast()
   const syncRouteQuery = options.syncRouteQuery !== false
 
-  const isQueryWatchReady = ref(false)
-
   const pageSize = ref(50)
 
-  const selectedSession = ref(null)
-  const showDetailsModal = ref(false)
   const events = ref([])
   const intervals = ref([])
   const eventsLoading = ref(false)
@@ -75,22 +65,17 @@ export function useClientMonitor(options = {}) {
   const eventsHasNext = ref(false)
   const eventsPageSize = 100
 
-  const { state: listState, patchState, watchState } = useRouteQueryState({
-    q: { default: '' },
-    page: { default: 1, type: 'number' },
-    has_errors: { default: '', enum: ['', '1'] },
-    date_from: { default: '' },
-    date_to: { default: '' },
-  }, { syncRouteQuery, debounceKeys: syncRouteQuery ? ['q'] : [], preserveKeys: ['tab'] })
-
-  const searchQuery = computed(() => listState.value.q)
-  const currentPage = computed(() => listState.value.page)
-
-  const monitorFilters = computed({
-    get: () => filtersObjectFromState(listState.value, CLIENT_MONITOR_FILTER_MAP),
-    set: (filters) => {
-      patchState(filtersObjectToPatch(filters, CLIENT_MONITOR_FILTER_MAP), { immediate: true })
-    },
+  const {
+    state: listState, filters: monitorFilters, searchQuery, currentPage, rows: sessions, total: totalSessions,
+    isLoading, isRefreshing, initialize, refresh: refreshSessions, handleSearchQuery, handlePageChange,
+  } = useLogList({
+    filterMap: CLIENT_MONITOR_FILTER_MAP,
+    schema: { has_errors: { default: '', enum: ['', '1'] } },
+    syncRouteQuery,
+    pageSize,
+    endpoint: ep.clientMonitor.sessions,
+    buildParams: buildListParams,
+    loadError: 'admin.clientMonitor.loadError',
   })
 
   const monitorFilterFields = computed(() => [
@@ -138,46 +123,26 @@ export function useClientMonitor(options = {}) {
     return params
   }
 
-  const { rows: sessions, total: totalSessions, isLoading, isRefreshing, load: loadSessions } = useServerPage({
-    state: listState,
-    patchState,
-    pageSize: pageSize,
-    fetchPage: async () => {
-      const response = await apiClient.get(ep.clientMonitor.sessions, buildListParams())
-      return response.data || {}
-    },
-    onError: (error) => {
-      logError(tGlobal('admin.clientMonitor.loadError'), error)
-      toast.error(tGlobal('admin.clientMonitor.loadError'))
+  let sessionRevision = 0
+  let eventsRequest = 0
+  const {
+    selected: selectedSession, showDetailsModal, open: openSession, close: closeSession,
+  } = useLogDetails({
+    getItemKey,
+    loadError: 'admin.clientMonitor.detailsLoadError',
+    reset: resetSession,
+    async request(id) {
+      const [detail] = await Promise.all([
+        apiClient.get(ep.clientMonitor.session(id)), loadEvents(), loadIntervals(),
+      ])
+      return detail
     },
   })
 
-  async function openSession(session) {
-    if (!session?.public_id) return
-    showDetailsModal.value = true
-    selectedSession.value = session
-    events.value = []
-    intervals.value = []
-    eventsPage.value = 1
-    try {
-      const [detailResult] = await Promise.all([
-        apiClient.get(ep.clientMonitor.session(session.public_id)),
-        loadEvents(true),
-        loadIntervals(),
-      ])
-      if (detailResult?.data) {
-        selectedSession.value = detailResult.data
-      }
-    } catch (error) {
-      logError(tGlobal('admin.clientMonitor.detailsLoadError'), error)
-      toast.error(tGlobal('admin.clientMonitor.detailsLoadError'))
-      closeSession()
-    }
-  }
-
-  function closeSession() {
-    showDetailsModal.value = false
-    selectedSession.value = null
+  function resetSession() {
+    sessionRevision += 1
+    eventsRequest += 1
+    eventsLoading.value = false
     events.value = []
     intervals.value = []
     eventsPage.value = 1
@@ -185,29 +150,25 @@ export function useClientMonitor(options = {}) {
     eventsHasNext.value = false
   }
 
-  async function loadEvents(reset = false) {
-    if (!selectedSession.value) {
-      return
-    }
-    if (reset) {
-      eventsPage.value = 1
-      events.value = []
-    }
+  async function loadEvents() {
+    const request = ++eventsRequest
     eventsLoading.value = true
     try {
       const response = await apiClient.get(
         ep.clientMonitor.events(selectedSession.value.public_id),
         { page: eventsPage.value, page_size: eventsPageSize },
       )
+      if (request !== eventsRequest) return
       const data = response.data || {}
       events.value = data.results || []
       eventsTotal.value = data.count || 0
       eventsHasNext.value = Boolean(data.has_next)
     } catch (error) {
+      if (request !== eventsRequest) return
       logError(tGlobal('admin.clientMonitor.eventsLoadError'), error)
       toast.error(tGlobal('admin.clientMonitor.eventsLoadError'))
     } finally {
-      eventsLoading.value = false
+      if (request === eventsRequest) eventsLoading.value = false
     }
   }
 
@@ -216,11 +177,13 @@ export function useClientMonitor(options = {}) {
     if (!Number.isFinite(nextPage) || nextPage < 1 || nextPage === eventsPage.value) {
       return
     }
+    if (!selectedSession.value) return
     eventsPage.value = nextPage
-    await loadEvents(false)
+    await loadEvents()
   }
 
   async function loadIntervals() {
+    const revision = sessionRevision
     if (!selectedSession.value) {
       return
     }
@@ -228,8 +191,10 @@ export function useClientMonitor(options = {}) {
       const response = await apiClient.get(
         ep.clientMonitor.intervals(selectedSession.value.public_id),
       )
+      if (revision !== sessionRevision) return
       intervals.value = response.data?.results || []
     } catch (error) {
+      if (revision !== sessionRevision) return
       logError(tGlobal('admin.clientMonitor.intervalsLoadError'), error)
       toast.error(tGlobal('admin.clientMonitor.intervalsLoadError'))
     }
@@ -256,34 +221,6 @@ export function useClientMonitor(options = {}) {
       toast.error(tGlobal('admin.clientMonitor.copyError'))
     }
   }
-
-  function refreshSessions() {
-    void loadSessions({ spinRefresh: true })
-  }
-
-  function handleSearchQuery(query) {
-    patchState({ q: query })
-  }
-
-  function handlePageChange(page) {
-    const nextPage = Number(page)
-    if (!Number.isFinite(nextPage) || nextPage < 1 || nextPage === listState.value.page) {
-      return
-    }
-    patchState({ page: nextPage }, { immediate: true })
-  }
-
-  async function initialize() {
-    isQueryWatchReady.value = true
-    await loadSessions()
-  }
-
-  watchState(() => {
-    if (!isQueryWatchReady.value) {
-      return
-    }
-    void loadSessions()
-  })
 
   return {
     isLoading,

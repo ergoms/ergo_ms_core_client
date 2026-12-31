@@ -36,8 +36,8 @@
       <div class="menu-row__collapse-inner">
         <div class="menu-row__children">
           <SlickList v-model:list="localChildren" axis="y" lockAxis="y" :useDragHandle="true" @sort-start="onSortStart" @sort-end="onChildrenReorder" class="children-list">
-            <SlickItem v-for="(child, childIndex) in localChildren" :key="child.id" :index="childIndex" class="child-item">
-              <DraggableMenuRow :item="child" :level="level + 1" :index="childIndex" :expand-all-groups="expandAllGroups" @edit="$emit('edit', $event)" @delete="$emit('delete', $event)" @add="$emit('add', $event)" @reorder-children="$emit('reorder-children', $event)" @toggle-visibility="$emit('toggle-visibility', $event)" @child-drag-start="$emit('child-drag-start')" @child-drag-end="$emit('child-drag-end')"/>
+            <SlickItem v-for="(child, childIndex) in localChildren" :key="child.id" :index="childIndex" :disabled="dragDisabled" class="child-item">
+              <DraggableMenuRow :item="child" :level="level + 1" :index="childIndex" :drag-disabled="dragDisabled" :expand-all-groups="expandAllGroups" @edit="$emit('edit', $event)" @delete="$emit('delete', $event)" @add="$emit('add', $event)" @reorder-children="$emit('reorder-children', $event)" @toggle-visibility="$emit('toggle-visibility', $event)" @child-drag-start="$emit('child-drag-start')" @child-drag-end="$emit('child-drag-end')"/>
             </SlickItem>
           </SlickList>
         </div>
@@ -47,6 +47,7 @@
 </template>
 
 <script setup>
+import { reorderRows } from './menuOrder.js'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { SlickList, SlickItem, HandleDirective as vHandle } from 'vue-slicksort'
@@ -58,6 +59,7 @@ const { t } = useAppI18n()
 
 
 const props = defineProps({
+  dragDisabled: Boolean,
   item: {
     type: Object,
     required: true
@@ -190,13 +192,7 @@ function onSortStart() {
 
 function onChildrenReorder() {
   nextTick(() => {
-    const reorderedItems = localChildren.value.map((child, index) => ({
-      id: child.id,
-      order: index * 10,
-      parent_id: props.item.id
-    }))
-    
-    emit('reorder-children', reorderedItems)
+    emit('reorder-children', reorderRows(localChildren.value))
     emit('child-drag-end')
     isDragging.value = false
   })

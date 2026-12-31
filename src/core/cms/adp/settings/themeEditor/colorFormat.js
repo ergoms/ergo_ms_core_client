@@ -138,3 +138,8 @@ export function normalizeColorMapToHex(colors) {
   }
   return result
 }
+
+/** В правила динамической таблицы стилей передаём только значения цвета. */
+export function previewColor(value) {
+  return typeof value === 'string' && !/[;{}]/.test(value) && CSS.supports('color', value) ? value : ''
+}

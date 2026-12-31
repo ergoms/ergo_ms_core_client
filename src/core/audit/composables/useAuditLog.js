@@ -1,15 +1,10 @@
+import { downloadBlob } from '@/js/utils/file-helpers.js'
 import { buildFilterTooltip } from '@/js/utils/filterTooltip.js'
-import { useServerPage } from '@/composables/useServerSearchList.js'
+import { useLogList, useLogDetails } from '@/composables/useLogList.js'
 import { ref, computed, watch, unref } from 'vue'
-import {
-  useRouteQueryState,
-  filtersObjectFromState,
-  filtersObjectToPatch,
-} from '@/composables/useRouteQueryState.js'
 import { apiClient } from '@/js/api/manager'
 import { auditEndpoints } from '@/core/audit/js/endpoints.js'
 import { useToast } from '@/js/utils/toast.js'
-import { logError } from '@/js/utils/logError.js'
 import { buildActorNameVariants, parseErgoFullNameParts } from '@/js/userAvatar.js'
 import { tGlobal } from '@/i18n/index.js'
 
@@ -86,21 +81,9 @@ export function useAuditLog(options = {}) {
   const fixedFiltersOption = options.fixedFilters ?? null
   const syncRouteQuery = options.syncRouteQuery !== false
 
-  function resolveFixedFilters() {
-    const raw = unref(fixedFiltersOption)
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      return {}
-    }
-    const fixed = {}
-    for (const [key, value] of Object.entries(raw)) {
-      if (value == null || value === '') continue
-      if (typeof value === 'object') continue
-      fixed[key] = value
-    }
-    return fixed
-  }
+  const resolveFixedFilters = () => resolveParams(fixedFiltersOption)
+  const resolveScopeParams = () => resolveParams(scopeParamsOption)
 
-  const isQueryWatchReady = ref(false)
   const isReady = ref(false)
 
   const rowsPerPage = ref(12)
@@ -109,28 +92,18 @@ export function useAuditLog(options = {}) {
   const actionsCatalog = ref([])
   const severities = ref([])
   const actors = ref([])
-  const selectedEvent = ref(null)
-  const showDetailsModal = ref(false)
 
-  const { state: listState, patchState, watchState } = useRouteQueryState({
-    q: { default: '' },
-    page: { default: 1, type: 'number' },
-    module: { default: '' },
-    action: { default: '' },
-    severity: { default: '' },
-    actor: { default: '' },
-    date_from: { default: '' },
-    date_to: { default: '' },
-  }, { syncRouteQuery, debounceKeys: syncRouteQuery ? ['q'] : [], preserveKeys: ['tab'] })
-
-  const searchQuery = computed(() => listState.value.q)
-  const currentPage = computed(() => listState.value.page)
-
-  const auditFilters = computed({
-    get: () => filtersObjectFromState(listState.value, AUDIT_FILTER_MAP),
-    set: (filters) => {
-      patchState(filtersObjectToPatch(filters, AUDIT_FILTER_MAP), { immediate: true })
-    },
+  const {
+    state: listState, patchState, filters: auditFilters, searchQuery, currentPage,
+    rows: events, total: totalEvents, isLoading, isRefreshing, load: loadEvents,
+    initialize: initializeList, refresh: refreshEvents, handleSearchQuery, handlePageChange,
+  } = useLogList({
+    filterMap: AUDIT_FILTER_MAP,
+    syncRouteQuery,
+    pageSize: rowsPerPage,
+    endpoint: auditEndpoints.audit.events,
+    buildParams: buildListParams,
+    loadError: 'admin.audit.loadError',
   })
 
   const moduleOptions = computed(() =>
@@ -253,8 +226,8 @@ export function useAuditLog(options = {}) {
     },
   )
 
-  function resolveScopeParams() {
-    const raw = unref(scopeParamsOption)
+  function resolveParams(source) {
+    const raw = unref(source)
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
     const params = {}
     for (const [key, value] of Object.entries(raw)) {
@@ -342,57 +315,13 @@ export function useAuditLog(options = {}) {
     }
   }
 
-  const { rows: events, total: totalEvents, isLoading, isRefreshing, load: loadEvents } = useServerPage({
-    state: listState,
-    patchState,
-    pageSize: rowsPerPage,
-    fetchPage: async () => {
-      const response = await apiClient.get(auditEndpoints.audit.events, buildListParams())
-      return response.data || {}
-    },
-    onError: (error) => {
-      logError('Аудит: не удалось загрузить журнал', error)
-      toast.error(tGlobal('admin.audit.loadError'))
-    },
+  const {
+    selected: selectedEvent, showDetailsModal, open: openDetails, close: closeDetails,
+  } = useLogDetails({
+    getItemKey,
+    request: id => apiClient.get(`${auditEndpoints.audit.events}${id}/`, {}, true),
+    loadError: 'admin.audit.detailsLoadError',
   })
-
-  async function openDetails(event) {
-    if (!event?.id) return
-    showDetailsModal.value = true
-    selectedEvent.value = event
-    try {
-      const result = await apiClient.get(`${auditEndpoints.audit.events}${event.id}/`, {}, true)
-      if (result?.data) {
-        selectedEvent.value = result.data
-      }
-    } catch (error) {
-      logError('Аудит: не удалось загрузить детали события', error)
-      toast.error(tGlobal('admin.audit.detailsLoadError'))
-      showDetailsModal.value = false
-      selectedEvent.value = null
-    }
-  }
-
-  function refreshEvents() {
-    loadEvents({ spinRefresh: true })
-  }
-
-  function handleSearchQuery(query) {
-    patchState({ q: query })
-  }
-
-  function handlePageChange(page) {
-    const nextPage = Number(page)
-    if (!Number.isFinite(nextPage) || nextPage < 1 || nextPage === listState.value.page) {
-      return
-    }
-    patchState({ page: nextPage }, { immediate: true })
-  }
-
-  function closeDetails() {
-    showDetailsModal.value = false
-    selectedEvent.value = null
-  }
 
   async function exportCsv() {
     try {
@@ -406,14 +335,7 @@ export function useAuditLog(options = {}) {
         toast.error(tGlobal('admin.audit.exportError'))
         return
       }
-      const url = URL.createObjectURL(result.data)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'audit_log.csv'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      URL.revokeObjectURL(url)
+      downloadBlob(result.data, 'audit_log.csv')
     } catch (error) {
       logError('Аудит: ошибка экспорта', error)
       toast.error(tGlobal('admin.audit.exportError'))
@@ -421,25 +343,17 @@ export function useAuditLog(options = {}) {
   }
 
   async function initialize() {
-    isQueryWatchReady.value = true
     // Таблица + лёгкий каталог параллельно. Инициаторы (до 500) — после первого
     // экрана, кроме случая когда фильтр actor уже в URL и нужен для подписи.
     const needsActorsUpfront = Boolean(listState.value.actor)
     if (needsActorsUpfront) {
-      await Promise.all([loadCatalog(), loadEvents(), loadActors()])
+      await Promise.all([loadCatalog(), initializeList(), loadActors()])
     } else {
-      await Promise.all([loadCatalog(), loadEvents()])
+      await Promise.all([loadCatalog(), initializeList()])
       loadActors()
     }
     isReady.value = true
   }
-
-  watchState(() => {
-    if (!isQueryWatchReady.value) {
-      return
-    }
-    loadEvents()
-  })
 
   return {
     isLoading,

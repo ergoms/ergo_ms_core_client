@@ -34,6 +34,7 @@ const {
   isDirty,
   colorDescriptions,
   currentTheme,
+  previewVariables,
   exportTheme,
   getDefaultValue,
   importTheme,
@@ -53,7 +54,6 @@ const {
   updateModuleToken,
 } = useThemeEditor()
 
-const liveColors = computed(() => currentTheme.colors || {})
 const formPanelKey = computed(() => `${selectedThemeId.value || 'none'}-${editingVariant.value}`)
 const showSystemBanner = computed(
   () => Boolean(currentTheme.is_system) && !isModuleScope.value && !isNewTheme.value,
@@ -296,38 +296,18 @@ function onVariantTabKeydown(event) {
             </div>
           </div>
 
-          <div class="theme-editor__live mb-4" :aria-label="t('settings.themes.livePreviewAria')">
-            <div
-              class="theme-editor__live-header"
-              :style="{ background: liveColors.headerBackground || 'var(--color-secondary-background)' }"
-            >
-              <span :style="{ color: liveColors.primaryText || 'var(--color-primary-text)' }">{{ t('settings.themes.header') }}</span>
-              <span
-                class="theme-editor__live-accent"
-                :style="{ background: liveColors.accent || 'var(--color-accent)' }"
-              />
+          <div v-csp-style="previewVariables" class="theme-editor__live mb-4" :aria-label="t('settings.themes.livePreviewAria')">
+            <div class="theme-editor__live-header">
+              <span>{{ t('settings.themes.header') }}</span>
+              <span class="theme-editor__live-accent" />
             </div>
-            <div
-              class="theme-editor__live-body"
-              :style="{ background: liveColors.background || 'var(--color-background)' }"
-            >
-              <div
-                class="theme-editor__live-card"
-                :style="{
-                  background: liveColors.primaryBackground || 'var(--color-primary-background)',
-                  borderColor: liveColors.border || 'var(--color-border)',
-                  color: liveColors.primaryText || 'var(--color-primary-text)',
-                }"
-              >
+            <div class="theme-editor__live-body">
+              <div class="theme-editor__live-card">
                 <span>{{ t('settings.themes.card') }}</span>
-                <small :style="{ color: liveColors.secondaryText || 'var(--color-secondary-text)' }">{{ t('settings.themes.secondaryText') }}</small>
+                <small>{{ t('settings.themes.secondaryText') }}</small>
                 <button
                   type="button"
                   class="theme-editor__live-btn"
-                  :style="{
-                    background: liveColors.accent || 'var(--color-accent)',
-                    color: 'var(--color-accent-text, var(--color-primary-text))',
-                  }"
                   tabindex="-1"
                 >
                   {{ t('settings.themes.button') }}

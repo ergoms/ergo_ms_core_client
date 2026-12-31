@@ -1,4 +1,4 @@
-import { apiClient } from '@/js/api/manager'
+import { createAuthSettings } from './createAuthSettings.js'
 import { cmsEndpoints } from '@/core/cms/js/endpoints'
 
 // При неизвестном состоянии не показываем ссылку (как у регистрации: fail-closed).
@@ -7,9 +7,6 @@ const DEFAULT_SETTINGS = Object.freeze({
   email_delivery_ready: false,
   password_reset_available: false,
 })
-
-let cachedSettings = null
-let settingsPromise = null
 
 function normalizeSettings(data) {
   if (!data || typeof data.password_reset_enabled !== 'boolean') {
@@ -27,36 +24,10 @@ function normalizeSettings(data) {
   }
 }
 
-export function getPasswordResetSettingsSync() {
-  return cachedSettings
-}
+export const {
+  getSettings: getPasswordResetSettingsSync,
+  fetchSettings: fetchPasswordResetSettings,
+  useSettings: usePasswordResetState,
+} = createAuthSettings(cmsEndpoints.auth.passwordResetSettings, DEFAULT_SETTINGS, normalizeSettings)
 
-export async function fetchPasswordResetSettings(force = false) {
-  if (cachedSettings && !force) {
-    return cachedSettings
-  }
-  if (settingsPromise && !force) {
-    return settingsPromise
-  }
-
-  settingsPromise = apiClient
-    .get(cmsEndpoints.auth.passwordResetSettings, {}, false)
-    .then((response) => {
-      cachedSettings = normalizeSettings(response.data)
-      return cachedSettings
-    })
-    .catch(() => {
-      const fallback = cachedSettings || { ...DEFAULT_SETTINGS }
-      cachedSettings = fallback
-      return fallback
-    })
-    .finally(() => {
-      settingsPromise = null
-    })
-
-  return settingsPromise
-}
-
-export async function preloadPasswordResetSettings() {
-  return fetchPasswordResetSettings()
-}
+export const preloadPasswordResetSettings = () => fetchPasswordResetSettings()

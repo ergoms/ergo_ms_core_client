@@ -54,7 +54,7 @@
 
       <div class="mb-3">
         <label class="form-label" :for="id + '-parent'">{{ t('admin.menu.parent') }}</label>
-        <SelectBox :id="id + '-parent'" :model-value="form.parent" :options="filteredParentOptions" value-key="id" label-key="name" depth-key="depth" :option-indent-per-level="0" :include-all-option="false" :all-label="t('admin.menu.noParent')" @update:model-value="v => form.parent = v"/>
+        <SelectBox :id="id + '-parent'" :model-value="form.parent" :options="parentOptions" value-key="id" label-key="name" depth-key="depth" :option-indent-per-level="0" :include-all-option="false" :all-label="t('admin.menu.noParent')" @update:model-value="v => form.parent = v"/>
       </div>
 
       <div class="mb-3">
@@ -144,13 +144,6 @@ const form = ref()
 watch(() => [props.item, props.initialParent], ([item, parent]) => {
   form.value = menuItemDraft(item, parent)
 }, { immediate: true })
-
-const filteredParentOptions = computed(() => {
-  if (!props.item?.id) {
-    return props.parentOptions
-  }
-  return props.parentOptions.filter(opt => opt.id !== props.item.id)
-})
 
 const isFormValid = computed(() => {
   if (!form.value.name) return false

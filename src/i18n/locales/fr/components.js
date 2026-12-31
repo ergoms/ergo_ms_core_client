@@ -218,6 +218,11 @@ export default {
     placeholderMonth: 'mois année',
     clear: 'Effacer la date',
   },
+  triStateSwitch: {
+    deny: 'Refusé',
+    inherit: 'Non défini',
+    allow: 'Autorisé',
+  },
   timePicker: {
     placeholder: 'hh:mm',
     clear: 'Effacer l\'heure',

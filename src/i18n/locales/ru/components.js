@@ -218,6 +218,11 @@ export default {
     placeholderMonth: 'месяц год',
     clear: 'Очистить дату',
   },
+  triStateSwitch: {
+    deny: 'Запрещено',
+    inherit: 'Не задано',
+    allow: 'Разрешено',
+  },
   timePicker: {
     placeholder: 'чч:мм',
     clear: 'Очистить время',

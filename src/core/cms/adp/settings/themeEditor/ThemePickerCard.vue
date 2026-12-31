@@ -1,4 +1,6 @@
 <script setup>
+import IconActionButton from '@/components/IconActionButton.vue'
+import { previewColor } from './colorFormat.js'
 import StretchedButton from '@/components/StretchedButton.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { computed } from 'vue'
@@ -57,7 +59,7 @@ const emit = defineEmits([
 
 const previewStyle = computed(() => {
   const p = props.presentation.preview || {}
-  return {
+  const variables = {
     '--picker-bg': p.background,
     '--picker-header': p.header,
     '--picker-card': p.card,
@@ -67,7 +69,20 @@ const previewStyle = computed(() => {
     '--picker-border': p.border,
     '--theme-card-accent': props.presentation.accent || p.accent || 'var(--color-accent)',
   }
+  return Object.fromEntries(Object.entries(variables).map(([key, value]) => [key, previewColor(value)]))
 })
+
+const swatches = computed(() => {
+  const { dual, light, dark, colors } = props.presentation
+  return dual ? [{ icon: Sun, colors: light }, { icon: Moon, colors: dark }] : [{ colors }]
+})
+
+const isDraft = computed(() => props.theme.is_draft || props.theme.is_draft_pair)
+const canActivate = computed(() => !isDraft.value && !(props.isModuleScope ? props.theme.is_active : props.theme.is_default))
+const availabilityLabel = computed(() => props.theme.is_available
+  ? t('settings.themes.removeFromQuick') : t('settings.themes.addToQuick'))
+const discardLabel = computed(() => props.theme.is_draft_pair
+  ? t('settings.themes.deleteDraftPair') : t('settings.themes.deleteDraft'))
 
 const isDark = computed(() => props.theme.base_theme === 'dark')
 
@@ -85,9 +100,9 @@ const displayDescription = computed(() => (
     :class="{
       'is-selected': selected,
       'is-active-theme': isModuleScope ? theme.is_active : theme.is_default,
-      'is-draft': theme.is_draft || theme.is_draft_pair,
+      'is-draft': isDraft,
     }"
-    :style="previewStyle"
+    v-csp-style="previewStyle"
   >
     <StretchedButton
       :label="t('settings.themes.themeAria', { name: displayName })" :aria-pressed="selected"
@@ -181,35 +196,14 @@ const displayDescription = computed(() => (
       </p>
 
       <div class="theme-picker-card__swatches" aria-hidden="true">
-        <template v-if="presentation.dual">
-          <div class="theme-picker-card__swatch-row">
-            <Sun :size="11" class="theme-picker-card__swatch-mode" />
-            <span
-              v-for="(c, i) in presentation.light"
-              :key="`l-${i}`"
-              class="theme-picker-card__swatch"
-              :class="{ 'is-accent': i === presentation.light.length - 1 }"
-              :style="{ background: c }"
-            />
-          </div>
-          <div class="theme-picker-card__swatch-row">
-            <Moon :size="11" class="theme-picker-card__swatch-mode" />
-            <span
-              v-for="(c, i) in presentation.dark"
-              :key="`d-${i}`"
-              class="theme-picker-card__swatch"
-              :class="{ 'is-accent': i === presentation.dark.length - 1 }"
-              :style="{ background: c }"
-            />
-          </div>
-        </template>
-        <div v-else class="theme-picker-card__swatch-row">
+        <div v-for="(row, index) in swatches" :key="index" class="theme-picker-card__swatch-row">
+          <component :is="row.icon" v-if="row.icon" :size="11" class="theme-picker-card__swatch-mode" />
           <span
-            v-for="(c, i) in presentation.colors"
+            v-for="(color, i) in row.colors"
             :key="i"
             class="theme-picker-card__swatch"
-            :class="{ 'is-accent': i === presentation.colors.length - 2 }"
-            :style="{ background: c }"
+            :class="{ 'is-accent': i === row.colors.length - (row.icon ? 1 : 2) }"
+            v-csp-style="{ backgroundColor: previewColor(color) }"
           />
         </div>
       </div>
@@ -217,93 +211,48 @@ const displayDescription = computed(() => (
 
     <div class="theme-picker-card__actions">
       <button
-        v-if="isModuleScope && !theme.is_active && !theme.is_draft && !theme.is_draft_pair"
+        v-if="canActivate"
         type="button"
         class="ui-btn ui-btn--secondary theme-picker-card__apply"
         @click="emit('activate', theme)"
       >
-        <span>{{ t('settings.themes.apply') }}</span>
+        <span>{{ isModuleScope ? t('settings.themes.apply') : t('settings.themes.siteDefaultShort') }}</span>
       </button>
-      <button
-        v-else-if="!isModuleScope && !theme.is_default && !theme.is_draft && !theme.is_draft_pair"
-        type="button"
-        class="ui-btn ui-btn--secondary theme-picker-card__apply"
-        @click="emit('activate', theme)"
-      >
-        <span>{{ t('settings.themes.siteDefaultShort') }}</span>
-      </button>
-      <div class="actions-cell theme-picker-card__icon-actions">
-        <button
-          type="button"
-          class="btn-action"
-          :title="t('settings.themes.editTheme')"
+      <div class="theme-picker-card__icon-actions d-flex flex-wrap">
+        <IconActionButton
+          :icon="Pencil" size="sm" :icon-size="15" :text="t('settings.themes.editTheme')"
           :aria-label="t('settings.themes.editThemeAria', { name: displayName })"
           @click="emit('edit', theme)"
-        >
-          <Pencil :size="15" />
-        </button>
-        <button
-          v-if="!isModuleScope && !theme.is_draft && !theme.is_draft_pair"
-          type="button"
-          class="btn-action"
-          :title="theme.is_available ? t('settings.themes.removeFromQuick') : t('settings.themes.addToQuick')"
-          :aria-label="theme.is_available ? t('settings.themes.removeFromQuick') : t('settings.themes.addToQuick')"
+        />
+        <IconActionButton
+          v-if="!isModuleScope && !isDraft"
+          :icon="theme.is_available ? EyeOff : Eye" size="sm" :icon-size="15" :text="availabilityLabel"
           :disabled="theme.is_default && theme.is_available"
           @click="emit('toggle-available', theme)"
-        >
-          <component :is="theme.is_available ? EyeOff : Eye" :size="15" />
-        </button>
-        <button
+        />
+        <IconActionButton
           v-if="theme.is_system && !theme.is_draft_pair"
-          type="button"
-          class="btn-action"
-          :title="t('settings.themes.resetToDefaults')"
-          :aria-label="t('settings.themes.resetToDefaults')"
+          :icon="RotateCcw" size="sm" :icon-size="15" :text="t('settings.themes.resetToDefaults')"
           :disabled="resetting"
           @click="emit('reset', theme)"
-        >
-          <RotateCcw :size="15" />
-        </button>
-        <button
+        />
+        <IconActionButton
           v-if="!theme.is_draft && !isModuleScope"
-          type="button"
-          class="btn-action"
-          :title="t('settings.themes.duplicate')"
+          :icon="Copy" size="sm" :icon-size="15" :text="t('settings.themes.duplicate')"
           :aria-label="t('settings.themes.duplicateThemeAria')"
           @click="emit('duplicate', theme)"
-        >
-          <Copy :size="15" />
-        </button>
-        <button
-          v-if="theme.is_draft_pair"
-          type="button"
-          class="btn-action btn-action--delete"
-          :title="t('settings.themes.deleteDraftPair')"
-          :aria-label="t('settings.themes.deleteDraftPair')"
-          @click="emit('discard-pair-draft')"
-        >
-          <Trash2 :size="15" />
-        </button>
-        <button
-          v-if="theme.is_draft"
-          type="button"
-          class="btn-action btn-action--delete"
-          :title="t('settings.themes.deleteDraft')"
-          :aria-label="t('settings.themes.deleteDraft')"
-          @click="emit('discard-draft')"
-        >
-          <Trash2 :size="15" />
-        </button>
-        <button
-          v-if="!theme.is_system && !theme.is_draft && !theme.is_pair"
-          type="button"
-          class="btn-action btn-action--delete"
-          :title="t('common.delete')"
+        />
+        <IconActionButton
+          v-if="isDraft"
+          :icon="Trash2" size="sm" :icon-size="15" variant="danger" :text="discardLabel"
+          @click="emit(theme.is_draft_pair ? 'discard-pair-draft' : 'discard-draft')"
+        />
+        <IconActionButton
+          v-else-if="!theme.is_system && !theme.is_pair"
+          :icon="Trash2" size="sm" :icon-size="15" variant="danger" :text="t('common.delete')"
           :aria-label="t('settings.themes.deleteThemeAria')"
           @click="emit('delete', theme)"
-        >
-          <Trash2 :size="15" />
-        </button>
+        />
       </div>
     </div>
   </article>
@@ -346,11 +295,6 @@ const displayDescription = computed(() => (
 
   &.is-active-theme:not(.is-selected) {
     border-color: color-mix(in srgb, var(--bs-success, #198754) 55%, var(--color-border));
-  }
-
-  &:hover :deep(.btn-action),
-  &:focus-within :deep(.btn-action) {
-    color: var(--color-primary-text);
   }
 }
 
@@ -580,7 +524,6 @@ const displayDescription = computed(() => (
   flex: 0 0 auto;
   margin-left: 0;
   max-width: 100%;
-  flex-wrap: wrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

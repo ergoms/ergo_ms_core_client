@@ -301,6 +301,8 @@
   .theme-editor__live-card,
   .theme-editor__live-accent,
   .theme-editor__live-btn {
+    background: var(--color-accent);
+    color: var(--color-accent-text);
     transition:
       background-color var(--theme-editor-motion) var(--theme-editor-ease),
       color var(--theme-editor-motion) var(--theme-editor-ease),
@@ -308,6 +310,8 @@
   }
 
   .theme-editor__live-header {
+    background: var(--color-header-background);
+    color: var(--color-primary-text);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -317,12 +321,14 @@
   }
 
   .theme-editor__live-accent {
+    background: var(--color-accent);
     width: 1.25rem;
     height: 1.25rem;
     border-radius: 0.25rem;
   }
 
   .theme-editor__live-body {
+    background: var(--color-background);
     display: flex;
     flex-wrap: wrap;
     align-items: stretch;
@@ -331,14 +337,20 @@
   }
 
   .theme-editor__live-card {
+    background: var(--color-primary-background);
+    color: var(--color-primary-text);
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
     min-width: 10rem;
     padding: 0.75rem;
-    border: 1px solid;
+    border: 1px solid var(--color-border);
     border-radius: 0.5rem;
     font-size: 0.8125rem;
+
+    small {
+      color: var(--color-secondary-text);
+    }
   }
 
   .theme-editor__live-btn {

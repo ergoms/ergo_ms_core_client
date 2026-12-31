@@ -6,12 +6,12 @@ import LucideMotionIcon from '@/components/LucideMotionIcon.vue'
 import { CORE_ICON } from '@/config/coreIconNames.js'
 import { useDropdown } from '@/composables/useDropdown.js'
 import { useNotificationsInbox } from '@/core/notifications/js/useNotificationsInbox.js'
+import { sidebarDateStyle } from '@/core/notifications/js/groupByDate.js'
 import { expandedNotificationId } from '@/core/notifications/js/expandedNotification.js'
 import NotificationItem from '@/core/notifications/components/NotificationItem.vue'
 import LoadingContentArea from '@/components/LoadingContentArea.vue'
 import HoverTooltip from '@/components/HoverTooltip.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
-import { systemDayStamp } from '@/js/utils/timeUtils.js'
 
 const HOVER_READ_DELAY_MS = 500
 const PANEL_ID = 'sidebar-notifications-panel'
@@ -51,15 +51,6 @@ const {
 } = useNotificationsInbox()
 
 const hoverReadTimers = new Map()
-
-function itemDateStyle(item) {
-  if (!item?.created_at) return 'weekday'
-  const created = new Date(item.created_at)
-  if (Number.isNaN(created.getTime())) return 'weekday'
-  const today = systemDayStamp(new Date())
-  if (systemDayStamp(created) >= today - 86400000) return 'time'
-  return 'weekday'
-}
 
 const badgeLabel = computed(() => {
   const count = unreadCount.value
@@ -213,7 +204,12 @@ function goToFullList() {
 
             <div v-else class="notifications-dropdown__scroll">
               <ul ref="listRef" class="notifications-list" :aria-label="t('menu.notifications.listAria')">
-                <NotificationItem v-for="item in sidebarItems" :key="item.id" :notification="item" compact show-sidebar-hide :date-style="itemDateStyle(item)" @activate="closeAndFocusTrigger" @mark-read="markRead" @hide-sidebar="hideFromSidebar" @hover-start="onItemHoverStart" @hover-end="onItemHoverEnd"/>
+                <NotificationItem
+                  v-for="item in sidebarItems" :key="item.id" :notification="item"
+                  compact show-sidebar-hide :date-style="sidebarDateStyle(item)"
+                  @activate="closeAndFocusTrigger" @mark-read="markRead" @hide-sidebar="hideFromSidebar"
+                  @hover-start="onItemHoverStart" @hover-end="onItemHoverEnd"
+                />
               </ul>
             </div>
           </LoadingContentArea>
